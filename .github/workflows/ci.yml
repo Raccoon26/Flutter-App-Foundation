@@ -58,6 +58,7 @@ jobs:
       - name: Check source formatting and each selected mobile profile
         run: |
           dart format --output=none --set-exit-if-changed mobile
+          python3 tools/test-compose.py
           for preset in offline community media; do
             app="$RUNNER_TEMP/foundation-$preset"
             python3 tools/create-app.py "$app" --name foundation_demo --app-id dev.foundation.demo --preset "$preset" --platforms android

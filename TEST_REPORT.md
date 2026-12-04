@@ -2,6 +2,7 @@
 
 | 범위 | Foundation 증거 |
 | --- | --- |
+| 조합 생성기 | 사진·커뮤니티 역순 선택, 표시 이름의 달러 문자, 선택하지 않은 오디오 의존성·권한 제외 확인 |
 | npm 잠금, TypeScript, API 빌드, 관리자 웹 번들 | 로컬 통과. Node 24 및 `npm ci` |
 | API 및 백업 | Miniflare D1/R2 권한·검역·삭제·예산, AES-GCM 백업·저널 등 Node 시험 8건 통과 |
 | Flutter 오프라인 | 저장소 계정 분리, UI·탭·지역화, Golden 3건 통과 |

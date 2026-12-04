@@ -182,7 +182,9 @@ def compose(args):
     if generated_test.exists():
         shutil.rmtree(generated_test)
     secure = (ROOT / 'mobile/secure',) if 'community' in features or 'audio' in features else ()
-    for component in (ROOT / 'mobile/core', *secure, *(ROOT / 'mobile/features' / f for f in features)):
+    # Apply Photo after Community so its bridge always replaces the stub.
+    selected_sources = (ROOT / 'mobile/features' / f for f in DEPENDENCIES if f in features)
+    for component in (ROOT / 'mobile/core', *secure, *selected_sources):
         for directory in ('lib', 'test'):
             source = component / directory
             if source.exists():
@@ -203,9 +205,10 @@ def compose(args):
             '</network-security-config>\n', encoding='utf-8')
     imports = ''.join(f"import 'features/{feature}.dart';\n" for feature in features if feature in ('community', 'audio'))
     routes = ', '.join(f"'{feature}': {feature}Page" for feature in features if feature in ('community', 'audio'))
+    dart_label = json.dumps(args.label).replace('$', r'\$')
     (dest / 'lib/project.dart').write_text(
         f"import 'app.dart';\n{imports}\nfinal project = FoundationConfig("
-        f"id: {json.dumps(args.app_id)}, title: {json.dumps(args.label)}, seed: 0xff{args.color[1:]}, "
+        f"id: {json.dumps(args.app_id)}, title: {dart_label}, seed: 0xff{args.color[1:]}, "
         f"language: '{args.language}', locales: {json.dumps(locales)}, tabs: {json.dumps(tabs)}, "
         f"pages: {{{routes}}});\n",
         encoding='utf-8')
