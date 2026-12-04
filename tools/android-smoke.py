@@ -16,10 +16,16 @@ class Emulator:
         self.package = package
 
     def shell(self, *args):
-        return subprocess.check_output([*self.args, 'shell', *args], text=True, timeout=35)
+        return subprocess.check_output(
+            [*self.args, 'shell', *args], stderr=subprocess.PIPE, text=True, timeout=35,
+        )
 
     def launch(self):
-        self.shell('am', 'start', '-W', '-n', self.package + '/.MainActivity')
+        self.shell('input', 'keyevent', 'KEYCODE_WAKEUP')
+        self.shell('wm', 'dismiss-keyguard')
+        result = self.shell('am', 'start', '-W', '-n', self.package + '/.MainActivity')
+        if 'Status: ok' not in result:
+            raise RuntimeError('The Foundation activity could not be launched')
 
     def _lookup(self, label):
         suffix = self.package.replace('.', '-') + '.xml'
@@ -27,6 +33,9 @@ class Emulator:
         try:
             self.shell('uiautomator', 'dump', path)
             root = xml.fromstring(self.shell('cat', path))
+        except (subprocess.CalledProcessError, xml.ParseError):
+            # The accessibility root is transiently absent during activity transitions.
+            return None
         finally:
             self.shell('rm', '-f', path)
         for node in root.iter('node'):
@@ -59,12 +68,19 @@ def main():
     args = parser.parse_args()
     app = Emulator(args.adb, args.serial, args.app_id)
     app.launch()
+    app.tap('foundation.tab.home')
     app.find('foundation.note')
     if args.preset == 'community':
         app.tap('foundation.tab.community')
         app.tap('foundation.auth.email')
-        app.shell('input', 'text', 'emulator@example.invalid')
-        app.shell('input', 'keyevent', '4')
+        app.shell('input', 'keycombination', 'KEYCODE_CTRL_LEFT', 'KEYCODE_A')
+        app.shell('input', 'keyevent', 'KEYCODE_DEL')
+        app.shell('input', 'text', 'emulator')
+        app.shell('input', 'keyevent', 'KEYCODE_AT')
+        app.shell('input', 'text', 'example')
+        app.shell('input', 'keyevent', 'KEYCODE_PERIOD')
+        app.shell('input', 'text', 'invalid')
+        app.shell('input', 'keyevent', 'KEYCODE_BACK')
         app.tap('Sign in locally')
         app.find('Write post')
         app.find('Notifications')

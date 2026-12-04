@@ -10,7 +10,8 @@
 | Flutter 미디어 | 공통 3건 + 합성 WAV와 타임라인 재빌드 2건 통과 |
 | 관리자 WebAuthn | Chromium 가상 패스키 등록, 로그인, 대시보드 및 로그아웃 통과. 표준 RP ID가 되도록 루프백 이름을 `localhost`로 수정 |
 | iOS Simulator | iOS 27.2 iPhone 17e 오프라인 프로필 빌드·설치·실행·메모 화면 확인. 번들 개인정보 매니페스트 검증 |
-| iOS Release 및 Android | 플랫폼 산출물 및 실행 검사 별도 진행 |
-| 공개 코드 검사 | 추적 파일 검사 및 Gitleaks. npm 런타임 감사에서 보고된 취약점 0건 |
+| iOS unsigned Release | Media 프로필 ARM64 빌드 성공. `Runner.app` 개인정보 매니페스트 검증 |
+| Android | ARM64 Community·Media Debug APK 생성. Community APK 대상 API 36, ZIP 및 ARM64 16KB 정렬 확인. 에뮬레이터 UI와 AAB 별도 검증 |
+| 공개 코드 검사 | 추적 파일 검사 및 Gitleaks. Miniflare와 전이 WebSocket을 업데이트한 뒤 개발·런타임 전체 npm 감사 0건 |
 
 원본 Flutter 241건, API·저장소 87건, 합성 서버 5건, iPhone XCTest 핵심 사례 5건은 기준 기술의 증거다. 신규 패키지와 권한·앱 식별자 변경으로 새 실기기·공급자 동작을 별도 검증한다. 실제 사진을 다시 촬영하는 시험은 진행하지 않았으며 합성 이미지 시험과 네이티브 빌드를 별도로 기록한다.

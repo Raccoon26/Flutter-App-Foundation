@@ -20,11 +20,11 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@cloudflare/runtime-types": "0.1.33",
+    "@cloudflare/runtime-types": "0.1.38",
     "@types/node": "24.12.4",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "miniflare": "5.20261123.0-beta",
+    "miniflare": "5.20261201.0-beta",
     "rolldown": "1.2.19",
     "typescript": "6.0.3",
     "vite": "8.3.8"

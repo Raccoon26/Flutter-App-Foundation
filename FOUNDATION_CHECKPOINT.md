@@ -7,8 +7,8 @@ git rev-parse HEAD
 git status --short --branch
 ```
 
-마지막 모듈 변경은 보안 저장소의 계정·앱·레코드 검증과 관리자 루프백 RP 변경 및 기기 자동화 예제다. 마지막 성과는 Firebase Emulator와 Chromium 가상 WebAuthn, Flutter 15건 및 Node 8건, iOS Simulator 오프라인 화면 통과다. `.local/`에 각 명령의 기록, 앱과 합성 캡처가 있다. 원본 시험 수는 Foundation 통과 수에 포함하지 않는다.
+마지막 모듈 변경은 보안 저장소의 계정·앱·레코드 검증과 관리자 루프백 RP 변경 및 기기 자동화 예제다. 마지막 성과는 Firebase Emulator와 Chromium 가상 WebAuthn, Flutter 16회 실행(고유 시험 9개) 및 Node 8건, iOS Simulator 오프라인 화면 및 iOS unsigned Media 확인다. `.local/`에 각 명령의 기록, 앱과 합성 캡처가 있다. 원본 시험 수는 Foundation 통과 수에 포함하지 않는다.
 
-iOS 비서명 미디어 빌드와 Android 패키지·에뮬레이터 확인은 개별 검증이다. 최신 PR 헤드의 필수 CI와 실제 병합 조건을 확인한다.
+Android Debug APK 16KB 정렬을 확인했다. Android 에뮬레이터 및 AAB 확인은 이어서 검증한다. 전체 npm 감사의 WebSocket 의존성 문제를 패치한 후 검사를 재통과했다. 최신 PR 헤드의 필수 CI와 실제 병합 조건을 확인한다.
 
 다음 시험 하나는 **최신 PR 헤드의 GitHub CI**다. 루트에서 `gh pr checks codex/foundation-01 --watch --interval 15`를 실행한다. API and repository, Flutter and Android, iOS unsigned build 3개가 동일한 PR 후보에서 성공해야 한다. 해당 환경에 승인된 GitHub CLI의 workflow 권한이 필요하다.

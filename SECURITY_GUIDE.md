@@ -7,3 +7,5 @@
 사진은 크기·픽셀·포맷 확인과 재인코딩을 거친다. 미디어 스토리지는 권리를 검사한 API를 거쳐 접근하며 직접 공개 권한을 부여하지 않는다. 관리자 RPID, 암호화 키, Firebase, 원격 푸시, 서명, 운영 주소 및 백업을 앱 사이에 공유하지 않는다.
 
 Foundation 구현 범위와 실제 출시 요구의 차이는 [프로젝트 상태](PROJECT_STATUS.md) 및 [카탈로그](MODULE_CATALOG.md)를 따른다. 새 프로젝트에서는 법적 문서, 운영 권리·보호 미디어, 실제 인증 및 삭제 정책을 서비스별로 검증한다.
+
+개발 도구도 전체 npm 잠금 감사에 포함한다. Miniflare 전이 WebSocket 의존성은 패치 버전으로 잠갔다. [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)
