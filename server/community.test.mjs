@@ -97,10 +97,10 @@ test('D1/R2 quarantine, budget reservation, gated reads and deletion',async t=>{
 });
 
 test('staff cannot enroll with an ordinary session or cross origin',async t=>{
-  const request=await suite(t,{bindings:{ADMIN_ORIGIN:'http://127.0.0.1:8790',ADMIN_RP_ID:'127.0.0.1',ADMIN_ENROLL:'a'.repeat(64)}});
+  const request=await suite(t,{bindings:{ADMIN_ORIGIN:'http://localhost:8790',ADMIN_RP_ID:'localhost',ADMIN_ENROLL:'a'.repeat(64)}});
   assert.equal((await request('/staff/enroll/start','POST',null,{enroll:'a'.repeat(64)},{origin:'https://example.invalid'})).status,403);
-  assert.equal((await request('/staff/enroll/start','POST',null,{enroll:'b'.repeat(64)},{origin:'http://127.0.0.1:8790'})).status,403);
-  const start=await request('/staff/enroll/start','POST',null,{enroll:'a'.repeat(64)},{origin:'http://127.0.0.1:8790'});
+  assert.equal((await request('/staff/enroll/start','POST',null,{enroll:'b'.repeat(64)},{origin:'http://localhost:8790'})).status,403);
+  const start=await request('/staff/enroll/start','POST',null,{enroll:'a'.repeat(64)},{origin:'http://localhost:8790'});
   assert.equal(start.status,200);
   assert.ok((await start.json()).options.challenge);
 });

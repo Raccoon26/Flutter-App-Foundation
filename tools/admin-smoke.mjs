@@ -35,8 +35,9 @@ const server = createServer(async (request, response) => {
   }
 });
 
-async function until(probe, message) {
-  for (let attempt = 0; attempt < 100; attempt++) {
+async function until(probe, message, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
     try {
       const value = await probe();
       if (value) return value;
@@ -52,13 +53,13 @@ let origin;
 try {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  origin = 'http://127.0.0.1:' + server.address().port;
+  origin = 'http://localhost:' + server.address().port;
   mf = await runtime({ bindings: { ADMIN_ORIGIN: origin, ADMIN_ENROLL: enroll } });
   browser = spawn(chrome, ['--headless', '--disable-sync', '--disable-background-networking',
     '--no-first-run', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'],
   { stdio: 'ignore' });
   const port = await until(async () => (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0],
-    'Chromium debugging endpoint unavailable');
+    'Chromium debugging endpoint unavailable', 45000);
   const tab = await until(async () => (await fetch('http://127.0.0.1:' + port + '/json/list').then(r => r.json()))
     .find(target => target.type === 'page'), 'Chromium page unavailable');
   socket = new WebSocket(tab.webSocketDebuggerUrl);
@@ -88,13 +89,23 @@ try {
   await until(() => evaluate("!!document.querySelector('input[type=password]')"), 'Admin sign-in page unavailable');
   await evaluate(`(() => {
     document.querySelector('details').open = true;
-    const field = document.querySelector('input[type=password]');
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(enroll)});
-    field.dispatchEvent(new Event('input', {bubbles: true}));
+    document.querySelector('input[type=password]').focus();
   })()`);
-  const click = label => evaluate(`[...document.querySelectorAll('button')].find(x=>x.textContent===${JSON.stringify(label)}).click()`);
+  await cdp('Input.insertText', { text: enroll });
+  const button = label =>
+    `[...document.querySelectorAll('button')].find(x=>x.textContent===${JSON.stringify(label)})`;
+  const click = async label => {
+    await until(() => evaluate(`!(${button(label)})?.disabled`), 'Staff action is disabled');
+    const { x, y } = await evaluate(`(() => {
+      const rect = (${button(label)}).getBoundingClientRect();
+      return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
+    })()`);
+    await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+  };
   await click('Enroll passkey');
-  await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('Passkey enrolled')"), 'Passkey enrollment failed');
+  const status = await until(() => evaluate("document.querySelector('[role=status]').textContent"), 'Passkey enrollment produced no status');
+  assert.match(status, /^Passkey enrolled/, 'Unexpected result from local staff enrollment');
   await click('Sign in with a passkey');
   assert.ok(await until(() => evaluate("document.body.innerText.includes('Storage and audit')"), 'Staff dashboard unavailable'));
   await click('Sign out');

@@ -12,7 +12,7 @@ const localKey = async (name) => {
   return readFile(path, 'utf8');
 };
 const mf=await runtime({folder,port:Number(process.env.FOUNDATION_PORT??8787),bindings:{
-  ADMIN_ORIGIN:'http://127.0.0.1:8790', ADMIN_RP_ID:'127.0.0.1',
+  ADMIN_ORIGIN:'http://localhost:8790', ADMIN_RP_ID:'localhost',
   ADMIN_ENROLL:await localKey('admin-enroll.key'),
   ...(process.env.FOUNDATION_FIREBASE_EMULATOR==='1' ? {FIREBASE_EMULATOR:'http://127.0.0.1:9099'} : {}),
 }});

@@ -11,7 +11,7 @@ export async function runtime({ port=0, folder=false, community=true, photos=tru
     d1Databases: { DB: 'foundation-local-db' }, resourcePersistencePath:folder || undefined,
     ...(photos ? { r2Buckets: { MEDIA: 'foundation-local-media' } } : {}),
     bindings: { DEV_MODE:'local', COMMUNITY:community?'1':'0', PHOTOS:photos?'1':'0', ADMIN:admin?'1':'0',
-      ADMIN_ORIGIN:'http://127.0.0.1:8790', ADMIN_RP_ID:'127.0.0.1',
+      ADMIN_ORIGIN:'http://localhost:8790', ADMIN_RP_ID:'localhost',
       MEDIA_BUDGET:'8388608', MEDIA_DIMENSION:'2048', MEDIA_ITEM_CAP:'1000000', ...bindings },
     outboundService: async (request) => {
       const target = new URL(request.url);
