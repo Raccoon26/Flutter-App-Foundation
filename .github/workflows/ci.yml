@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: foundation-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api-and-repository:
+    name: API and repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - run: python3 tools/check-repo.py
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck && npm test && npm run build:admin
+      - name: Inspect Git history for credentials
+        env:
+          GOBIN: ${{ runner.temp }}/bin
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          "$GOBIN/gitleaks" git --redact --no-banner .
+
+  flutter-and-android:
+    name: Flutter and Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install pinned Flutter 3.50.1
+        run: |
+          archive="$RUNNER_TEMP/flutter.tar.xz"
+          curl --fail --location --retry 3 --silent --show-error --output "$archive" https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.1-stable.tar.xz
+          echo "4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678  $archive" | sha256sum --check
+          tar -xJf "$archive" -C "$RUNNER_TEMP"
+          rm "$archive"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Check source formatting and each selected mobile profile
+        run: |
+          dart format --output=none --set-exit-if-changed mobile
+          for preset in offline community media; do
+            app="$RUNNER_TEMP/foundation-$preset"
+            python3 tools/create-app.py "$app" --name foundation_demo --app-id dev.foundation.demo --preset "$preset" --platforms android
+            (
+              cd "$app"
+              pattern='https://github.com/simolus3/sqlite3.dart/releases/download/$RELEASE_TAG/$FILENAME'
+              printf '\nhooks:\n  user_defines:\n    sqlite3:\n      url_pattern: "%s?ci=%s-%s"\n' "$pattern" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> pubspec.yaml
+              flutter --suppress-analytics pub get --enforce-lockfile
+              flutter --suppress-analytics analyze --no-pub
+              flutter --suppress-analytics test --no-pub
+            )
+          done
+      - name: Build Android ARM64 debug APK and release AAB
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export GRADLE_USER_HOME="$RUNNER_TEMP/gradle"
+          cd "$RUNNER_TEMP/foundation-media"
+          flutter --suppress-analytics build apk --debug --no-pub --target-platform android-arm64
+          flutter --suppress-analytics build appbundle --release --no-pub --target-platform android-arm64
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 build/app/outputs/flutter-apk/app-debug.apk
+
+  ios-unsigned:
+    name: iOS unsigned build
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Select pinned Flutter and Xcode
+        run: |
+          sdk="$RUNNER_TEMP/flutter"
+          git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$sdk"
+          test "$(git -C "$sdk" rev-parse HEAD)" = ae9b586f34a8443573f82ef57c3bf914a908cbf7
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - name: Build Media without signing
+        run: |
+          app="$RUNNER_TEMP/foundation-ios"
+          python3 tools/create-app.py "$app" --name foundation_demo --app-id dev.foundation.demo --preset media --platforms ios
+          cd "$app"
+          flutter --suppress-analytics pub get --enforce-lockfile
+          flutter --suppress-analytics build ios --release --no-codesign --no-pub
+          plutil -lint build/ios/iphoneos/Runner.app/PrivacyInfo.xcprivacy
