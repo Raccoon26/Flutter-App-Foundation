@@ -1,6 +1,6 @@
 # 관리자 웹
 
-루프백 Worker 실행 후 루트에서 `npm exec -- vite --config admin/vite.config.ts --host 127.0.0.1 --port 8790`를 실행하거나 `npm run build:admin`으로 결과를 만든다. Vite CLI를 쓸 때 `admin`을 루트 경로로 지정한다.
+루프백 Worker 실행 후 저장소 루트에서 다음 명령을 실행한다. 정적 번들은 `npm run build:admin`으로 생성한다.
 
 ```sh
 npm exec -- vite admin --host 127.0.0.1 --port 8790
