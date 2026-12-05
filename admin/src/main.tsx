@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {startRegistration,startAuthentication} from '@simplewebauthn/browser';
 import type {PublicKeyCredentialCreationOptionsJSON,PublicKeyCredentialRequestOptionsJSON} from '@simplewebauthn/browser';
+import {Operations,type Capabilities} from './operations';
 import './style.css';
 
 type Dashboard = {
@@ -9,6 +10,7 @@ type Dashboard = {
   reports:{id:number,post:number,reason:string,state:string}[];
   storage?:{objects:number,bytes:number};
   audit:{event:string,target:string,at:number}[];
+  capabilities:Capabilities;
   role:'owner'|'approver'|'moderator'|'support'|'viewer';
   cost?:{mode:string,usage:{kind:string,total:number,limit:number,warning:boolean}[]};
 };
@@ -91,6 +93,7 @@ function App(){
       <section><h2>Reports</h2>{data.reports.length===0&&<p>No reports.</p>}<ul>{data.reports.map(report=>
         <li key={report.id}>{report.reason} <span>{report.state}</span>
           <button disabled={busy||report.state!=='open'} onClick={()=>void run(async()=>{await api('hide',{post:report.post});await refresh();})}>Hide post</button>
+          <button disabled={busy||report.state!=='open'} onClick={()=>void run(async()=>{await api('moderation',{kind:'report',id:report.id});await refresh();})}>Resolve report</button>
         </li>)}</ul></section>
       {(data.role==='owner'||data.role==='approver')&&<section>
         <h2>Independent approvals</h2>
@@ -118,7 +121,7 @@ function App(){
           })}>Approve</button>
         </li>)}</ul>
       </section>}
-      {(data.role==='owner'||data.role==='support')&&<section>
+      {data.capabilities?.support&&(data.role==='owner'||data.role==='support')&&<section>
         <h2>Customer support</h2>
         <button disabled={busy} onClick={()=>void run(async()=>{
           setTickets((await api<{items:Ticket[]}>('support/tickets')).items);
@@ -132,6 +135,7 @@ function App(){
           <button disabled={busy||!reply.trim()}>Send reply</button>
         </form>}
       </section>}
+      <Operations api={api} run={run} role={data.role} busy={busy} capabilities={data.capabilities} cost={!!data.cost}/>
       <section><h2>Storage and audit</h2><p>{data.storage?data.storage.bytes+' bytes across '+data.storage.objects+' objects':'Media storage disabled'}</p>
         {data.cost&&<ul>{data.cost.usage.map(row=><li key={row.kind}>{row.kind} · {row.total}/{row.limit}{row.warning?' · limit warning':''}</li>)}</ul>}
         <ul>{data.audit.map((entry,i)=><li key={entry.at+':'+i}>{entry.event} · {new Date(entry.at).toLocaleString()}</li>)}</ul></section>

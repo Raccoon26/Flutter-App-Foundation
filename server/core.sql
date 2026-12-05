@@ -16,3 +16,12 @@ CREATE TABLE IF NOT EXISTS terms_acceptance(member TEXT REFERENCES members ON DE
 CREATE TABLE IF NOT EXISTS job_leases(name TEXT PRIMARY KEY,token TEXT NOT NULL,expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS operation_settings(name TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS daily_usage(day TEXT NOT NULL,kind TEXT NOT NULL,total INTEGER NOT NULL,PRIMARY KEY(day,kind));
+CREATE TABLE IF NOT EXISTS provider_deletions(
+  id TEXT PRIMARY KEY, project TEXT NOT NULL, uid TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+  available INTEGER NOT NULL, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS provider_deletions_available ON provider_deletions(project,available,lease_until);
+CREATE TABLE IF NOT EXISTS provider_usage_daily(
+  provider TEXT NOT NULL, day TEXT NOT NULL, captured INTEGER NOT NULL, payload TEXT NOT NULL,
+  PRIMARY KEY(provider,day)
+);

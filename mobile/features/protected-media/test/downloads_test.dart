@@ -120,6 +120,7 @@ void main() {
       throwsA(isA<ApiFailure>()),
     );
     wall = issued;
+    await build().download(track);
     var playing = false;
     final playback = ProtectedPlayback(
       downloads: build(),

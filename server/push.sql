@@ -11,3 +11,7 @@ CREATE TABLE IF NOT EXISTS push_outbox(
   PRIMARY KEY(notice,device)
 );
 CREATE INDEX IF NOT EXISTS push_jobs_ready ON push_outbox(done,available,lease_until);
+CREATE TABLE IF NOT EXISTS push_device_sessions(
+  device TEXT PRIMARY KEY REFERENCES push_devices ON DELETE CASCADE,
+  session TEXT NOT NULL REFERENCES session_context(id) ON DELETE CASCADE, target_kind TEXT NOT NULL DEFAULT 'token'
+);

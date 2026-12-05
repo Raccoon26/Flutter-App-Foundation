@@ -20,3 +20,5 @@
 ## FOUNDATION-02
 
 원본의 인증 JWT, 글 가시성, 보호 미디어 임대, 푸시, 승인, 작업 임대와 독립 복구 설계를 고정 SHA에서 읽어 비교했다. 신규 `server/{firebase,protected,push,admin-actions,member-services,cost}.ts`, `mobile/features/{auth,gallery,protected-media,push,recording}`의 추가 파일과 `tools/snapshot.mjs`는 Foundation에 맞춰 새로 작성했다. 원본 코드에서 이미 승인되어 이전된 Photo·네이티브·Network·OfflineLease의 변경은 위 표에 포함된다. 신규 이미지, 음원, 운영 데이터, 응용 서비스명·서명·키 파일은 추가하지 않았다. [원본 대조](REUSE_COVERAGE_MATRIX.md)
+
+마무리 단계의 메모리 기반 `FoundationProtectedAudio`, 공지·모더레이션 API, Firebase 폐기 큐, FID 수명주기, 공급자 사용량 대사와 아카이브 보존 정책은 이 저장소에서 작성했다. 새 미디어 시험은 실행 시 생성한 합성 AAC와 HEIF를 사용한다. 원본 Project-Soramaru의 데이터, 서명 자료와 자산은 포함하지 않았다.

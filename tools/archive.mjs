@@ -20,10 +20,10 @@ export function signedJournal(root,scope,events){
   return {payload:payload.toString('base64'),signature:sign(root,scope,'recover',payload).toString('hex')};
 }
 
-export async function sealArchive(folder,root,scope,files){
+export async function sealArchive(folder,root,scope,files,{createdAt=Date.now()}={}){
   const id=randomBytes(16).toString('hex');
   const key=keyFor(root,scope,'seal:'+id);
-  const manifest={id,scope,files:[]};
+  const manifest={id,scope,createdAt,files:[]};
   let total=0;
   await mkdir(folder,{mode:0o700});
   try{
@@ -59,12 +59,17 @@ async function checkedRead(folder,name,max){
   return readFile(file);
 }
 
-export async function openArchive(folder,root,scope){
+export async function inspectArchive(folder,root,scope){
   const summary=JSON.parse(await checkedRead(folder,'manifest.json',1024*1024));
   const payload=Buffer.from(summary.payload,'base64');
   if(!strictEqual(sign(root,scope,'manifest',payload),Buffer.from(summary.signature,'hex'))) throw new Error('Invalid archive signature');
   const manifest=JSON.parse(payload);
   if(manifest.scope!==scope||!/^[0-9a-f]{32}$/.test(manifest.id)||!Array.isArray(manifest.files)) throw new Error('Invalid archive metadata');
+  return manifest;
+}
+
+export async function openArchive(folder,root,scope){
+  const manifest=await inspectArchive(folder,root,scope);
   const key=keyFor(root,scope,'seal:'+manifest.id), result=Object.create(null);
   let total=0;
   for(const [fileIndex,file] of manifest.files.entries()){
@@ -87,7 +92,10 @@ export async function openArchive(folder,root,scope){
 }
 
 /** Apply a verified post-snapshot ledger to an isolated restored database. */
-export function reapply(dbFile,root,scope,journal){
+export function reapply(dbFile,root,scope,journal,{firebaseProject}={}){
+  if(firebaseProject!==undefined&&!/^[a-z0-9][a-z0-9-]{1,62}$/.test(firebaseProject)){
+    throw new Error('Invalid provider project');
+  }
   const payload=Buffer.from(journal.payload,'base64');
   if(payload.length>1024*1024||!strictEqual(sign(root,scope,'recover',payload),Buffer.from(journal.signature,'hex'))) throw new Error('Invalid journal');
   const events=JSON.parse(payload);
@@ -117,6 +125,10 @@ export function reapply(dbFile,root,scope,journal){
         const marker=record.marker??(account?sha256(account.firebase_uid?'firebase:'+account.firebase_uid:'synthetic:'+account.email):null);
         if(typeof marker!=='string'||!/^[0-9a-f]{64}$/.test(marker)) throw new Error('Missing deletion marker');
         eraseMarker.run(marker);
+        if(firebaseProject&&account?.firebase_uid&&hasTable('provider_deletions')){
+          db.prepare('INSERT OR IGNORE INTO provider_deletions(id,project,uid,available) VALUES (?,?,?,0)')
+            .run(marker,firebaseProject,account.firebase_uid);
+        }
       }
       if(!statement[record.kind]) throw new Error('Missing journal schema');
       statement[record.kind].run(record.id);

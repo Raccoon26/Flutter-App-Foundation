@@ -15,7 +15,19 @@ const password = randomUUID();
 const signUp = await send(identity + 'signUp' + key, { email, password, returnSecureToken: true });
 assert.equal(signUp.status, 200);
 const initial = await signUp.json();
-const mf = await runtime({ community: false, photos: false, admin: false, bindings: { FIREBASE_EMULATOR: origin } });
+let deletionRequests=0;
+const mf = await runtime({
+  community:false,photos:false,admin:false,bindings:{FIREBASE_EMULATOR:origin},
+  async outbound(request){
+    if(!new URL(request.url).pathname.endsWith('/accounts:delete')) return;
+    if(++deletionRequests===1) return Response.json({error:{message:'TEMPORARY'}},{status:503});
+    const response=await fetch(new Request(request.url,{
+      method:request.method,headers:request.headers,body:request.body,duplex:'half',
+    }));
+    console.log('Provider deletion retry status',response.status);
+    return response;
+  },
+});
 const exchange = async idToken => mf.dispatchFetch('http://localhost/v1/session/firebase', {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
@@ -65,7 +77,22 @@ try {
   assert.equal((await call('/v1/me','DELETE',newSession.access,{idToken:fresh.idToken})).status,200);
   assert.equal((await call('/v1/me','GET',rotated.access)).status,401);
   assert.equal((await exchange(fresh.idToken)).status,403);
-  console.log('PASS Firebase Emulator signup, verification, password reset, token refresh, D1 session rotation and deletion');
+  const db=await mf.getD1Database('DB');
+  for(let attempt=0;attempt<50;attempt++){
+    const queued=await db.prepare('SELECT attempts,lease FROM provider_deletions').first();
+    if(queued?.attempts===1&&queued.lease===null) break;
+    await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  const failed=await db.prepare('SELECT attempts,lease,lease_until FROM provider_deletions').first();
+  assert.deepEqual(failed,{attempts:1,lease:null,lease_until:0});
+  assert.equal((await send(identity+'signInWithPassword'+key,{email,password:newPassword,returnSecureToken:true})).status,200);
+  await db.prepare('UPDATE provider_deletions SET available=0').run();
+  const scheduled=await (await mf.getWorker()).scheduled();
+  const after=await db.prepare('SELECT attempts,lease IS NOT NULL leased FROM provider_deletions').first();
+  assert.equal(after,null,JSON.stringify({scheduled,deletionRequests,after}));
+  assert.equal(deletionRequests,2);
+  assert.equal((await send(identity+'signInWithPassword'+key,{email,password:newPassword,returnSecureToken:true})).status,400);
+  console.log('PASS Firebase Emulator signup, verification, password reset, token refresh, D1 session rotation and provider deletion with retry');
 } finally {
   await mf.dispose();
 }

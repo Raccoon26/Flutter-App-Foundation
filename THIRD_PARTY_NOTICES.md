@@ -19,3 +19,5 @@ Foundation 자체 코드에는 별도 오픈소스 라이선스를 지정하지 
 ## FOUNDATION-02
 
 새 네이티브 Firebase SDK와 npm 직접 의존성을 추가하지 않았다. Photo·Protected·Full Media 잠금은 기존 패키지 조합을 해석해 저장했다. 설치 파일의 `image_picker 1.2.4`(Flutter BSD 계열), `just_audio 0.10.6`(MIT), `flutter_secure_storage 11.2.0`(BSD-3-Clause), `cryptography 2.9.0`(Apache-2.0)의 고지를 대조했다. 실제 앱에서 Firebase Messaging/APNs를 추가할 때 플랫폼 SDK와 최종 배포 고지를 그 앱에서 확인한다.
+
+마무리 단계에서 `push`에만 FlutterFire `firebase_core 5.2.0` 및 `firebase_messaging 17.1.0`을 추가했다. Pub 패키지 고지는 BSD-3-Clause다. Android/iOS에서 해결되는 Firebase 네이티브 SDK와 전이 고지는 실제 앱의 배포 산출물에 따라 수집한다. [Firebase Messaging 패키지 고지](https://pub.dev/packages/firebase_messaging)

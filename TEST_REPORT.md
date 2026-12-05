@@ -41,3 +41,11 @@ Flutter 시험은 고유 9개이며 세 프로필에서 16회 통과했다. Node
 ### 추가 로컬 결과
 
 A 4·B 6·C 9·D 7·E 9로 일반 Flutter 시험 총 35회. 별도 Dart Firebase Emulator REST 어댑터 시험 1건을 통과했다. iOS ARM64 비서명 Release와 매니페스트 통과. Android Community Release AAB와 Photo Debug APK의 ARM64 ELF 16KB를 확인했다. APK ZIP 정렬 및 AAB의 PAGE_ALIGNMENT_16K를 확인했다. 합성 인증 플래그를 켠 Release AAB의 AOT에서 합성 로그인 및 Emulator 표식을 찾지 못했다. npm 감사 취약점은 0건이었다. 각 산출물의 SHA-256은 Git에서 제외된 `.local/foundation02-artifacts/SHA256SUMS`에 있다.
+
+## 마무리 검증
+
+- 생성된 보호 플레이어를 iPhone 17e Simulator와 Android API 36 Emulator에서 실행했다. 로컬 Worker/R2의 합성 AAC 재생, 서버 권리 철회 후 재생 중단과 암호화 캐시 제거, 임대와 세션 종료를 확인했다.
+- 새 사진/녹음 조합의 iOS Simulator에서 합성 HEIF를 앱 네임스페이스의 ImageIO 채널로 처리했다. 카메라·사진 권한, 마이크와 백그라운드 선언을 생성기로 확인했다. 물리 장치 카메라·마이크는 앱 출시 검증으로 남겨 둔다.
+- 로컬 Firebase Emulator에서 첫 제공자 폐기 요청을 503으로 실패시킨 뒤 대기열 재시도와 실제 Emulator 계정 삭제를 확인했다. 보관 정책은 합성 스냅샷으로 계획·실행·손상 보호를 검증했다.
+- Chromium 가상 WebAuthn으로 관리자 로그인, 공지 발행, 로그아웃을 확인했다. API 시험에는 공지 예약·철회와 권한, 모더레이션, 공급자 대사, FCM 모의 전송이 포함된다.
+- Windows는 최종 PR의 Windows generator 작업으로 생성·설정만 검증한다. Native SDK가 필요한 실제 푸시 전송·APNs 자격, 앱 서명, 물리 장치 장시간 백그라운드 재생과 Android 실기기는 앱별 검증 범위다.

@@ -15,7 +15,7 @@ def check():
     permitted_assets = {'mobile/core/test/goldens/seed.png'}
     asset_ext = {'.wav', '.zip', '.mp4', '.m4a', '.heic', '.jpeg', '.jpg', '.png'}
     assert {'mobile/locks/offline.lock', 'mobile/locks/community.lock', 'mobile/locks/media.lock',
-            'mobile/locks/photo.lock', 'mobile/locks/protected.lock', 'mobile/locks/full-media.lock',
+            'mobile/locks/push.lock', 'mobile/locks/photo.lock', 'mobile/locks/protected.lock', 'mobile/locks/full-media.lock',
             'package-lock.json', 'SOURCE_PROVENANCE.md', 'THIRD_PARTY_NOTICES.md'}.issubset(files)
     for filename in filter(None, files):
         file = Path(filename)

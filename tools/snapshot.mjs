@@ -24,7 +24,7 @@ function verifyDatabase(db){
 }
 
 /** Quiesce application writes and object replacement while taking a snapshot. */
-export async function sealSnapshot(folder,key,scope,{databaseFile,readObject}){
+export async function sealSnapshot(folder,key,scope,{databaseFile,readObject,createdAt=Date.now()}){
   const temp=await mkdtemp(join(tmpdir(),'foundation-snapshot-'));
   const file=join(temp,'snapshot.sqlite');
   try{
@@ -50,12 +50,12 @@ export async function sealSnapshot(folder,key,scope,{databaseFile,readObject}){
       index.push({kind:row.kind,key:row.key,sha,bytes:row.bytes});
     }
     files['objects.json']=json(index);
-    await sealArchive(folder,key,scope,files);
+    await sealArchive(folder,key,scope,files,{createdAt});
   }finally{await rm(temp,{recursive:true,force:true});}
 }
 
 /** A trusted operator supplies the newest separately stored journal digest. */
-export async function restoreSnapshot(archive,destination,key,scope,{journal,expectedJournalDigest}){
+export async function restoreSnapshot(archive,destination,key,scope,{journal,expectedJournalDigest,firebaseProject}){
   if(!expectedJournalDigest||digest(json(journal))!==expectedJournalDigest) throw new Error('Journal head mismatch');
   const contents=await openArchive(archive,key,scope);
   const index=JSON.parse(contents['objects.json']);
@@ -67,7 +67,7 @@ export async function restoreSnapshot(archive,destination,key,scope,{journal,exp
   try{
     const file=join(destination,'snapshot.sqlite');
     await writeFile(file,contents['snapshot.sqlite'],{mode:0o600,flag:'wx'});
-    reapply(file,key,scope,journal);
+    reapply(file,key,scope,journal,{firebaseProject});
     const db=new DatabaseSync(file);
     let retained;
     try{

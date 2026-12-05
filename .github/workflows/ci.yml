@@ -61,7 +61,7 @@ jobs:
         run: |
           dart format --output=none --set-exit-if-changed mobile
           python3 tools/test-compose.py
-          for preset in offline community media photo protected; do
+          for preset in offline community media photo protected push; do
             app="$RUNNER_TEMP/foundation-$preset"
             python3 tools/create-app.py "$app" --name foundation_demo --app-id dev.foundation.demo --preset "$preset" --platforms android
             (
@@ -110,3 +110,22 @@ jobs:
           flutter --suppress-analytics pub get --enforce-lockfile
           flutter --suppress-analytics build ios --release --no-codesign --no-pub
           plutil -lint build/ios/iphoneos/Runner.app/PrivacyInfo.xcprivacy
+
+  windows-generator:
+    name: Windows generator
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Check generated modules and platform configurations
+        shell: pwsh
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP flutter-sdk
+          git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$sdk"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git -C "$sdk" rev-parse HEAD) -ne "ae9b586f34a8443573f82ef57c3bf914a908cbf7") { exit 1 }
+          $env:FLUTTER_BIN = Join-Path "$sdk" "bin\flutter.bat"
+          python tools/test-compose.py

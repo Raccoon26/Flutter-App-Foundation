@@ -12,9 +12,10 @@ FEATURES = {
     'community': ('community', 'photos'),
     'minimal': (),
     'photo': ('photos', 'gallery'),
-    'protected': ('protected-media',),
+    'push': ('push', 'announcements'),
+    'protected': ('protected-audio',),
     'local-media': ('audio',),
-    'full-media': ('community', 'photos', 'gallery', 'audio', 'auth', 'protected-media'),
+    'full-media': ('community', 'photos', 'gallery', 'audio', 'auth', 'protected-audio'),
     'media': ('audio',),
     'offline': (),
 }
@@ -23,15 +24,18 @@ VERSIONS = {
     'drift': '2.35.4', 'path_provider': '2.1.6',
     'flutter_secure_storage': '11.2.0', 'cryptography': '2.9.0',
     'material_ui': '1.11.1', 'image': '4.13.1', 'image_picker': '1.2.4', 'just_audio': '0.10.6',
+    'firebase_core': '5.2.0', 'firebase_messaging': '17.1.0',
     'audio_service': '0.18.19', 'audio_session': '0.2.4',
 }
 DEPENDENCIES = {
     'core': ('flutter_riverpod', 'go_router', 'drift', 'path_provider', 'material_ui'),
     'network': (),
-    'push': (),
+    'announcements': (),
+    'push': ('firebase_core', 'firebase_messaging'),
     'auth': ('flutter_secure_storage', 'cryptography'),
     'community': ('flutter_secure_storage', 'cryptography'),
     'gallery': (),
+    'protected-audio': (),
     'protected-media': ('flutter_secure_storage', 'cryptography'),
     'secure': ('flutter_secure_storage', 'cryptography'),
     'photos': ('image', 'image_picker', 'cryptography'),
@@ -59,7 +63,10 @@ def configure_native(path, args, platforms, features):
     label = args.label
     background = 'audio' in features and not args.no_background_audio
     recording = 'recording' in features
-    sections = {'PHOTOS': 'photos' in features, 'RECORDING': recording,
+    protected_audio = 'protected-audio' in features
+    push = 'push' in features
+    sections = {'PUSH': push, 'PROTECTED_AUDIO': protected_audio, 'LIFECYCLE_OPEN': recording or protected_audio,
+                'AUDIO_FRAMEWORK': recording or protected_audio, 'PHOTOS': 'photos' in features, 'RECORDING': recording,
                 'PLAYBACK_ACTIVITY': background, 'CORE_ACTIVITY': not background}
     # Flutter's --org derives the Android namespace from the last application ID segment.
     if 'ios' in platforms:
@@ -75,6 +82,9 @@ def configure_native(path, args, platforms, features):
             info['NSMicrophoneUsageDescription'] = 'Record audio when you start a recording.'
         if background:
             info['UIBackgroundModes'] = ['audio']
+        if push:
+            info['FirebaseMessagingAutoInitEnabled'] = False
+            info.setdefault('UIBackgroundModes', []).append('remote-notification')
         plist.write_bytes(plistlib.dumps(info))
         manifest = {
             'NSPrivacyTracking': False, 'NSPrivacyTrackingDomains': [],
@@ -108,7 +118,22 @@ def configure_native(path, args, platforms, features):
               f'{privacy_resource} /* PrivacyInfo.xcprivacy in Resources */,\n'
               '\t\t\t\t97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,')
         delegate = path / 'ios/Runner/AppDelegate.swift'
-        if 'photos' in features or recording:
+        if push:
+            (path / 'ios/Runner/Runner.entitlements').write_bytes(plistlib.dumps({
+                'aps-environment': '$(APS_ENVIRONMENT)',
+            }))
+            project = pbx.read_text()
+            configs = re.findall(r'buildSettings = \{[^}]+?PRODUCT_BUNDLE_IDENTIFIER = '
+                                 + re.escape(args.bundle_id or channel) + r';[^}]+?\};', project)
+            if len(configs) != 3:
+                raise RuntimeError('Unexpected iOS Runner build settings')
+            for block in configs:
+                environment = 'development' if 'SWIFT_OPTIMIZATION_LEVEL = "-Onone"' in block or 'ENABLE_TESTABILITY = YES' in block else 'production'
+                project = project.replace(block, block.replace(
+                    'buildSettings = {', 'buildSettings = {\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;'
+                    + '\n\t\t\t\tAPS_ENVIRONMENT = ' + environment + ';', 1), 1)
+            pbx.write_text(project, encoding='utf-8')
+        if 'photos' in features or recording or protected_audio or push:
             code = (ROOT / 'native/ios/AppDelegate.swift').read_text()
             # Optional source sections are selected before the native build.
             code = select_sections(code, sections).replace('@CHANNEL@', channel)
@@ -128,6 +153,9 @@ def configure_native(path, args, platforms, features):
         for category in ('DEFAULT', 'BROWSABLE'):
             xml.SubElement(links, 'category', {tag('name'): 'android.intent.category.' + category})
         xml.SubElement(links, 'data', {tag('scheme'): channel})
+        if push:
+            root.insert(0, xml.Element('uses-permission', {tag('name'): 'android.permission.POST_NOTIFICATIONS'}))
+            xml.SubElement(app, 'meta-data', {tag('name'): 'firebase_messaging_auto_init_enabled', tag('value'): 'false'})
         if recording:
             root.insert(0, xml.Element('uses-permission', {tag('name'): 'android.permission.RECORD_AUDIO'}))
         if background:
@@ -161,11 +189,14 @@ def configure_native(path, args, platforms, features):
                         if permission.get(tag('name')) == 'android.permission.INTERNET':
                             variant.getroot().remove(permission)
                     variant.write(manifest, encoding='unicode')
-        if 'photos' in features or recording or background:
+        if 'photos' in features or recording or background or protected_audio or push:
             source = next((path / 'android/app/src/main/kotlin').rglob('MainActivity.kt'))
             source.write_text(select_sections((ROOT / 'native/android/MainActivity.kt').read_text(),
                                               sections)
                               .replace('@CHANNEL@', channel), encoding='utf-8')
+            if protected_audio:
+                player = (ROOT / 'native/android/FoundationProtectedAudio.kt').read_text().replace('@CHANNEL@', channel)
+                source.with_name('FoundationProtectedAudio.kt').write_text(player, encoding='utf-8')
             if recording:
                 recorder = (ROOT / 'native/android/StudioAudio.kt').read_text().replace('@CHANNEL@', channel)
                 source.with_name('StudioAudio.kt').write_text(recorder, encoding='utf-8')
@@ -217,7 +248,11 @@ def compose(args):
     if 'gallery' in effective:
         effective.add('photos')
     if 'push' in effective:
+        effective.add('auth')
+    if effective & {'push','announcements'}:
         effective.add('network')
+    if 'protected-audio' in effective:
+        effective.add('protected-media')
     if 'protected-media' in effective:
         effective.add('auth')
     if effective & {'auth', 'community'}:
@@ -245,7 +280,8 @@ def compose(args):
         'environment:\n  sdk: ">=3.14.0 <4.0.0"\n  flutter: ">=3.50.1"\n'
         'dependencies:\n  flutter:\n    sdk: flutter\n  flutter_localizations:\n    sdk: flutter\n'
         f'{deps}\ndev_dependencies:\n  flutter_test:\n    sdk: flutter\n  flutter_lints: 6.0.0\n'
-        'flutter:\n  uses-material-design: true\n',
+        + ('  integration_test:\n    sdk: flutter\n' if args.device_tests else '')
+        + 'flutter:\n  uses-material-design: true\n',
         encoding='utf-8')
     (dest / 'analysis_options.yaml').write_text('include: package:flutter_lints/flutter.yaml\n')
     generated_test = dest / 'test'
@@ -256,7 +292,7 @@ def compose(args):
     selected_sources = (ROOT / 'mobile/features' / f for f in DEPENDENCIES
                         if f in effective and f != 'secure')
     for component in (ROOT / 'mobile/core', *secure, *selected_sources):
-        for directory in ('lib', 'test', 'integration'):
+        for directory in ('lib', 'test', 'integration', *(['integration_test'] if args.device_tests else [])):
             source = component / directory
             if source.exists():
                 shutil.copytree(source, dest / directory, dirs_exist_ok=True)
@@ -314,7 +350,7 @@ def compose(args):
     configure_native(dest, args, platforms, effective)
     lock_preset = {'minimal': 'offline', 'local-media': 'media'}.get(args.preset, args.preset)
     lock = ROOT / 'mobile/locks' / f'{lock_preset}.lock'
-    if lock.is_file() and not args.features:
+    if lock.is_file() and not args.features and not args.device_tests:
         shutil.copyfile(lock, dest / 'pubspec.lock')
     print(f'Generated {args.preset}: {dest}')
 
@@ -340,7 +376,8 @@ def main():
     p.add_argument('--no-camera', action='store_true')
     p.add_argument('--no-microphone', action='store_true')
     p.add_argument('--no-background-audio', action='store_true')
-    p.add_argument('--features', help='override using comma separated network,auth,community,photos,gallery,audio,playback,recording,protected-media,secure,push')
+    p.add_argument('--device-tests', action='store_true')
+    p.add_argument('--features', help='override using comma separated network,auth,community,photos,gallery,audio,playback,recording,protected-media,protected-audio,secure,push,announcements')
     p.add_argument('--flutter', default=os.environ.get('FLUTTER_BIN','flutter'))
     args = p.parse_args()
     try:

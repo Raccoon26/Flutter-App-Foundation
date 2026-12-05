@@ -31,16 +31,6 @@ class MainActivity : io.flutter.embedding.android.FlutterActivity() {
 // BEGIN RECORDING
     private val studio by lazy { StudioAudio(this) }
 
-    override fun onStop() {
-        super.onStop()
-        runCatching { studio.pause() }
-    }
-
-    override fun onDestroy() {
-        studio.discard()
-        super.onDestroy()
-    }
-
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
         if (code == StudioAudio.microphoneRequest) studio.permission(results.firstOrNull() == PackageManager.PERMISSION_GRANTED)
@@ -53,8 +43,59 @@ class MainActivity : io.flutter.embedding.android.FlutterActivity() {
     }
 
 // END RECORDING
+// BEGIN PROTECTED_AUDIO
+    private val protectedAudio by lazy { FoundationProtectedAudio(this) }
+// END PROTECTED_AUDIO
+// BEGIN LIFECYCLE_OPEN
+    override fun onStop() {
+// END LIFECYCLE_OPEN
+// BEGIN PROTECTED_AUDIO
+        protectedAudio.stop()
+// END PROTECTED_AUDIO
+// BEGIN RECORDING
+        runCatching { studio.pause() }
+// END RECORDING
+// BEGIN LIFECYCLE_OPEN
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+// END LIFECYCLE_OPEN
+// BEGIN PROTECTED_AUDIO
+        protectedAudio.stop()
+// END PROTECTED_AUDIO
+// BEGIN RECORDING
+        studio.discard()
+// END RECORDING
+// BEGIN LIFECYCLE_OPEN
+        super.onDestroy()
+    }
+// END LIFECYCLE_OPEN
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+// BEGIN PUSH
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "@CHANNEL@/push-settings")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "open") {
+                    result.notImplemented()
+                } else {
+                    val intent = if (android.os.Build.VERSION.SDK_INT >= 26) {
+                        android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+                    } else {
+                        android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:" + packageName))
+                    }
+                    runCatching { startActivity(intent) }
+                        .onSuccess { result.success(null) }
+                        .onFailure { result.error("push_settings_unavailable", null, null) }
+                }
+            }
+// END PUSH
+// BEGIN PROTECTED_AUDIO
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "@CHANNEL@/protected-audio")
+            .setMethodCallHandler(protectedAudio::handle)
+// END PROTECTED_AUDIO
 // BEGIN RECORDING
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "@CHANNEL@/audio")
             .setMethodCallHandler(studio::handle)

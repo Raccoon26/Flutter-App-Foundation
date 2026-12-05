@@ -19,3 +19,9 @@ final entry = await gallery.save('Observations', photo);
 인증 앱은 `MemberSession.client`를 데이터 계층에 주입한다. 계정이나 권리가 바뀌면 표시 목록과 이미지 캐시를 버리고 서버에서 다시 읽는다. 오디오 시간 UI만 `FoundationPlayer.progress`를 구독한다.
 
 `core_test.dart`는 같은 저장 데이터를 하단 탐색과 Rail에서 표시하는지 확인한다. 독립 갤러리 시험은 화면이나 서버를 초기화하지 않고 공개용 변환 파일과 비공개 원본을 구분하는지 확인한다.
+
+### 앱 연결
+
+보호 오디오 화면에서 `MemberProtectedAudio.open`을 호출하고 멤버십 세션과 새 설치 UUID를 전달한다. 화면에는 필요한 상태만 표시하고 재연결 시 `onReconnect`를 호출한다. 계정을 종료하거나 제어기를 교체할 때 `close`를 사용한다. 기존에 내려받은 AAC는 디스크에 평문으로 저장되지 않는다.
+
+푸시 UI는 앱에서 디자인한다. `FirebasePushPlatform.connect`에 명시적으로 해당 앱의 `FirebaseOptions`를 제공하고, 설정 화면의 선택에 따라 `lifecycle.enable`, `restoreOptIn`, `disable`을 호출한다. 알림 딥링크 대상은 서버에서 액세스를 확인한 뒤 앱 라우터에 전달된다.

@@ -12,7 +12,12 @@ export interface Env {
   PUSH_STORAGE_KEY?: string;
   ADMIN?: string;
   MEMBER_SERVICES?: string;
+  ANNOUNCEMENTS?: string;
   COST_CONTROL?: string;
+  COST_PROVIDER?: Fetcher;
+  COST_PROVIDER_NAME?: string;
+  COST_USAGE_SCOPE?: string;
+  COST_RECONCILE_DAILY?: string;
   DAILY_MEDIA_REQUESTS?: string;
   DAILY_COMMUNITY_WRITES?: string;
   ADMIN_ORIGIN?: string;
@@ -21,6 +26,7 @@ export interface Env {
   FIREBASE_EMULATOR?: string;
   FIREBASE_PROJECT?: string;
   FIREBASE_API_KEY?: string;
+  FIREBASE_ADMIN_TOKEN_PROVIDER?: Fetcher;
   TERMS_VERSION?: string;
   PROTECTED_MEDIA?: string;
   MEDIA_SIGNING_KEY?: string;

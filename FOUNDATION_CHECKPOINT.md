@@ -13,3 +13,15 @@ D1 연쇄 변경 수 비교와 R2 조회 인자 순서를 수정해 회귀를 �
 ~~~sh
 curl -fsS 'https://api.github.com/repos/Raccoon26/Flutter-App-Foundation/actions/runs?branch=dev%2Ffoundation-02-complete-reusable-modules&event=pull_request'
 ~~~
+
+## 마무리 작업
+
+2026-12-05 JST. 작업은 PR #2의 검증 헤드 `7caeeda64726e83daa36769e2c7074c6474eb7bd`에서 재개했다. 기반 CI `47462659892`의 이전 결과와 원본 SHA는 보존한다.
+
+iPhone 17e Simulator에서 합성 AAC의 실제 재생, 로컬 Worker 권리 철회 시 중단·캐시 삭제, 네이티브 임대 만료 및 세션 종료 시 폐기를 통과했다. 보호 오디오, 푸시 권한과 FID, 제공자 삭제 재시도, 공지·운영 UI, 공급자 사용량 조정 및 보관 정책을 PR #2의 같은 브랜치에 통합한다. 물리 iPhone은 페어링되었고 로컬 네트워크 연결은 끊겨 있었다.
+
+현재 재개 시험 하나는 **Firebase Emulator의 첫 삭제 실패 후 제공자 계정 폐기**다. Node 24와 기존 Firebase CLI를 사용해 아래 명령을 실행한다. 첫 시도는 모의 503으로 보류되고 앱 세션은 즉시 폐기되어야 한다. 두 번째 예약 처리에서 Emulator 계정 로그인 실패, 큐 제거를 확인한다.
+
+~~~sh
+npm run build:api && /Users/kawauso/Desktop/Project-Soramaru/.local/sdk/firebase/node_modules/.bin/firebase emulators:exec --only auth --project demo-foundation-auth --config firebase.local.json 'node tools/firebase-smoke.mjs'
+~~~

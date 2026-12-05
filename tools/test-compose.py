@@ -33,6 +33,26 @@ class CompositionTest(unittest.TestCase):
             self.assertNotIn('android.permission.RECORD_AUDIO', native)
             self.assertFalse((app / 'ios').exists())
 
+    def test_remote_push_native_configuration_is_opt_in(self):
+        with tempfile.TemporaryDirectory(prefix='foundation-push-') as temporary:
+            app = Path(temporary) / 'Push Fixture'
+            subprocess.run([
+                sys.executable, ROOT / 'tools/create-app.py', app, '--name', 'push_fixture',
+                '--app-id', 'dev.example.pushprobe', '--features', 'push,announcements',
+            ], cwd=ROOT, check=True, capture_output=True, text=True)
+            info = plistlib.loads((app / 'ios/Runner/Info.plist').read_bytes())
+            self.assertEqual(info['UIBackgroundModes'], ['remote-notification'])
+            self.assertFalse(info['FirebaseMessagingAutoInitEnabled'])
+            entitlements = plistlib.loads((app / 'ios/Runner/Runner.entitlements').read_bytes())
+            self.assertEqual(entitlements['aps-environment'], '$(APS_ENVIRONMENT)')
+            project = (app / 'ios/Runner.xcodeproj/project.pbxproj').read_text(encoding='utf-8')
+            self.assertEqual(project.count('CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;'), 3)
+            self.assertIn('APS_ENVIRONMENT = development;', project)
+            self.assertIn('APS_ENVIRONMENT = production;', project)
+            self.assertIn('android.permission.POST_NOTIFICATIONS',
+                          (app / 'android/app/src/main/AndroidManifest.xml').read_text(encoding='utf-8'))
+            self.assertIn('firebase_messaging:', (app / 'pubspec.yaml').read_text(encoding='utf-8'))
+
     def test_app_matrix_has_only_selected_native_capabilities(self):
         cases = [
             ('offline', ['--design', 'custom', '--storage-namespace', 'fixture'],
@@ -43,6 +63,8 @@ class CompositionTest(unittest.TestCase):
             ('community', ['--features', 'community,photos,auth'],
              {'community', 'photos', 'auth', 'network', 'secure'}, True, True, False),
             ('local-media', [], {'audio', 'secure', 'recording'}, False, False, True),
+            ('protected', ['--device-tests'],
+             {'protected-audio', 'protected-media', 'auth', 'network', 'secure'}, True, False, False),
             ('full-media', ['--features', 'protected-media'],
              {'protected-media', 'auth', 'network', 'secure'}, True, False, False),
         ]
@@ -62,6 +84,8 @@ class CompositionTest(unittest.TestCase):
                     self.assertEqual((feature_dir / 'firebase_auth.dart').exists(), 'auth' in effective)
                     self.assertEqual((feature_dir / 'downloads.dart').exists(), 'protected-media' in effective)
                     self.assertEqual((feature_dir / 'local_gallery.dart').exists(), 'gallery' in effective)
+                    self.assertEqual((feature_dir / 'native_protected_audio.dart').exists(), 'protected-audio' in effective)
+                    self.assertEqual((app / 'integration_test/protected_playback_test.dart').exists(), 'protected-audio' in effective)
                     manifest = (app / 'android/app/src/main/AndroidManifest.xml').read_text()
                     self.assertEqual('android.permission.INTERNET' in manifest, online)
                     self.assertEqual('android.permission.RECORD_AUDIO' in manifest, microphone)

@@ -54,7 +54,7 @@ try {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   origin = 'http://localhost:' + server.address().port;
-  mf = await runtime({ bindings: { ADMIN_ORIGIN: origin, ADMIN_ENROLL: enroll } });
+  mf = await runtime({ announcements:true, bindings: { ADMIN_ORIGIN: origin, ADMIN_ENROLL: enroll } });
   browser = spawn(chrome, ['--headless', '--disable-sync', '--disable-background-networking',
     '--no-first-run', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'],
   { stdio: 'ignore' });
@@ -95,9 +95,12 @@ try {
   const button = label =>
     `[...document.querySelectorAll('button')].find(x=>x.textContent===${JSON.stringify(label)})`;
   const click = async label => {
-    await until(() => evaluate(`!(${button(label)})?.disabled`), 'Staff action is disabled');
+    await until(() => evaluate(`(() => { const node = ${button(label)}; return !!node && !node.disabled; })()`),
+      'Staff action is disabled');
     const { x, y } = await evaluate(`(() => {
-      const rect = (${button(label)}).getBoundingClientRect();
+      const node = ${button(label)};
+      node.scrollIntoView({block:'center'});
+      const rect = node.getBoundingClientRect();
       return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
     })()`);
     await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
@@ -108,9 +111,17 @@ try {
   assert.match(status, /^Passkey enrolled/, 'Unexpected result from local staff enrollment');
   await click('Sign in with a passkey');
   assert.ok(await until(() => evaluate("document.body.innerText.includes('Storage and audit')"), 'Staff dashboard unavailable'));
+  for(const [label,value] of [['Announcement title','Synthetic operations notice'],['Announcement text','Fixture content']]){
+    await evaluate(`[...document.querySelectorAll('label')].find(label=>label.textContent===${JSON.stringify(label)}).control.focus()`);
+    await cdp('Input.insertText',{text:value});
+  }
+  await click('Publish announcement');
+  await until(()=>evaluate("document.body.innerText.includes('Synthetic operations notice')"),'Published announcement unavailable');
+  const db=await mf.getD1Database('DB');
+  assert.equal((await db.prepare('SELECT state FROM announcements').first()).state,'published');
   await click('Sign out');
   await until(() => evaluate("document.body.innerText.includes('Staff access')"), 'Sign-out did not restore staff sign-in');
-  console.log('PASS Chromium virtual passkey enroll, sign-in, dashboard and sign-out');
+  console.log('PASS Chromium virtual passkey enroll, sign-in, dashboard, announcement publication and sign-out');
 } finally {
   socket?.close();
   if (browser && browser.exitCode === null) {

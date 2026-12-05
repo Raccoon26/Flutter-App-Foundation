@@ -1,5 +1,6 @@
 import {type Env,bearer,db,hash,json,object,rate,reject,text,token} from './support';
 import {firebaseIdentity} from './firebase';
+import {firebaseProject} from './provider-deletion';
 
 export type Member = {id:string,email:string,name:string,status:string};
 const sessionLifetime=60*60*1000;
@@ -137,15 +138,20 @@ export async function identity(request:Request,env:Env,path:string) {
       }
     }
     const marker=await loginMarker(current.email,identity?.firebase_uid);
+    const project=identity?.firebase_uid?firebaseProject(env):null;
+    if(identity?.firebase_uid&&!project) return reject(503,'firebase_project_unavailable');
     // Media object names survive DB cascades in the durable outbox.
     const deletion=await env.DB.batch([
       ...(env.MEDIA ? [db(env,"INSERT OR IGNORE INTO outbox SELECT id,'delete_media',id FROM media WHERE member=? AND EXISTS (SELECT 1 FROM sessions WHERE hash=? AND member=?)",current.id,oldHash,current.id)] : []),
+      ...(project&&identity?.firebase_uid?[db(env,`INSERT OR IGNORE INTO provider_deletions(id,project,uid,available)
+        SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM sessions WHERE hash=? AND member=?)`,
+        marker,project,identity.firebase_uid,Date.now(),oldHash,current.id)]:[]),
       db(env,'INSERT OR IGNORE INTO deleted_login SELECT ? WHERE EXISTS (SELECT 1 FROM sessions WHERE hash=? AND member=?)',marker,oldHash,current.id),
       db(env,"INSERT INTO audit(event,actor,target,at) SELECT 'account_deleted','member',id,? FROM members WHERE id=? AND EXISTS (SELECT 1 FROM sessions WHERE hash=? AND member=?)",Date.now(),current.id,oldHash,current.id),
       db(env,'DELETE FROM members WHERE id=? AND EXISTS (SELECT 1 FROM sessions WHERE hash=? AND member=?)',current.id,oldHash,current.id),
     ]);
     if(!deletion.at(-1)?.meta.changes) return reject(401,'sign_in');
-    return json({deleted:true});
+    return json({deleted:true,...(project?{providerDeletion:'queued'}:{})});
   }
   return reject(404,'not_found');
 }

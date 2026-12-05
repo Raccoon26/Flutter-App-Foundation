@@ -19,3 +19,10 @@ SQLite 경로는 앱 샌드박스와 식별자를, 보호 레코드 키는 앱·
 `community,photos,auth`는 선택형 Firebase 로그인 페이지를 연결한다. 기본값에는 키·원격 호스트가 없다. 모바일 `FOUNDATION_API_ORIGIN`과 `FOUNDATION_FIREBASE_API_KEY`, Worker의 `FIREBASE_PROJECT`, `FIREBASE_API_KEY`, 필요 시 `TERMS_VERSION`을 구성한다. API 키는 공급자 프로젝트 설정이며 서명 비밀은 Worker 안에 보관한다. 디버그에서는 모바일 `FOUNDATION_FIREBASE_EMULATOR=true`와 로컬 서버의 Emulator 설정을 함께 지정한다.
 
 보호 API는 `PROTECTED_MEDIA=1`, 사설 `PROTECTED_BUCKET`, PKCS8 Ed25519 `MEDIA_SIGNING_KEY`(base64), `MEDIA_KEY_ID`, `MEDIA_ISSUER`, `MEDIA_POLICY`를 요구한다. 앱에는 검증용 공개키만 넣는다. [백엔드](BACKEND_GUIDE.md)
+
+## 선택형 운영 바인딩
+
+- `ANNOUNCEMENTS=1`은 공지 스키마와 인증 조회를 사용한다. 관리자는 초안과 발행 시각, 철회를 결정한다.
+- `FIREBASE_ADMIN_TOKEN_PROVIDER`는 `https://firebase-token.internal/token` 요청에 제한된 삭제 권한의 OAuth `accessToken`을 반환하는 서비스 바인딩이다. 스케줄 작업은 `FIREBASE_PROJECT`와 일치하는 큐만 처리한다.
+- `COST_PROVIDER`는 `https://provider-usage.internal/daily?day=YYYY-MM-DD&scope=…`로 요청을 받는다. 응답 계약은 `provider`, `scope`, `day`, `usage`다. 공급자 이름과 앱 범위는 `COST_PROVIDER_NAME`, `COST_USAGE_SCOPE`로 고정한다. Cron 수집은 `COST_RECONCILE_DAILY=1`일 때 전일 UTC 데이터에 적용한다.
+- Android 알림 권한은 `push` 선택 생성물에만 추가한다. iOS Push entitlement와 자동 등록 비활성화도 같은 선택 결과에만 포함된다.

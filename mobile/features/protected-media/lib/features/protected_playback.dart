@@ -8,17 +8,23 @@ import 'downloads.dart';
 class ProtectedPlayback {
   ProtectedPlayback({
     required this.downloads,
-    required this.openBuffer,
+    this.openBuffer,
+    this.openLeasedBuffer,
+    this.renewBuffer,
     required this.stopBuffer,
-  });
+  }) : assert(openBuffer != null || openLeasedBuffer != null);
 
   final ProtectedDownloads downloads;
-  final Future<void> Function(Uint8List bytes) openBuffer;
+  final Future<void> Function(Uint8List bytes)? openBuffer;
+  final Future<void> Function(Uint8List bytes, Duration lease)?
+  openLeasedBuffer;
+  final Future<void> Function(Duration lease)? renewBuffer;
   final Future<void> Function() stopBuffer;
   Future<void> _pending = Future.value();
   Timer? _expiry;
   String? _track;
   int _revision = 0;
+  bool _ended = false;
 
   Future<void> _serial(Future<void> Function() action) {
     final operation = _pending.then((_) => action());
@@ -30,16 +36,23 @@ class ProtectedPlayback {
   }
 
   Future<void> open(String track, {required bool online}) => _serial(() async {
+    if (_ended) throw StateError('Protected playback session ended');
     await _stop();
     final bytes = await downloads.playbackBytes(track, online: online);
     final remaining = await downloads.playbackTimeRemaining(
       track,
       online: false,
     );
+    if (_ended) throw StateError('Protected playback session ended');
     _track = track;
     _schedule(remaining);
     try {
-      await openBuffer(bytes);
+      final leased = openLeasedBuffer;
+      if (leased != null) {
+        await leased(bytes, remaining);
+      } else {
+        await openBuffer!(bytes);
+      }
     } on Object {
       await _stop();
       rethrow;
@@ -50,7 +63,13 @@ class ProtectedPlayback {
     final track = _track;
     if (track == null) return;
     try {
-      _schedule(await downloads.playbackTimeRemaining(track, online: online));
+      final remaining = await downloads.playbackTimeRemaining(
+        track,
+        online: online,
+      );
+      if (_ended) return;
+      await renewBuffer?.call(remaining);
+      _schedule(remaining);
     } on Object {
       await _stop();
       rethrow;
@@ -63,7 +82,13 @@ class ProtectedPlayback {
     _expiry = Timer(remaining, () {
       unawaited(
         _serial(() async {
-          if (_revision == revision) await _stop();
+          final track = _track;
+          if (_revision != revision || track == null) return;
+          try {
+            await _stop();
+          } finally {
+            await downloads.delete(track);
+          }
         }).catchError((Object error, StackTrace stack) {
           Zone.current.handleUncaughtError(error, stack);
         }),
@@ -81,4 +106,16 @@ class ProtectedPlayback {
   }
 
   Future<void> close() => _serial(_stop);
+
+  /// Called on logout or a change of membership context.
+  Future<void> endSession() {
+    _ended = true;
+    return _serial(() async {
+      try {
+        await _stop();
+      } finally {
+        await downloads.purge();
+      }
+    });
+  }
 }

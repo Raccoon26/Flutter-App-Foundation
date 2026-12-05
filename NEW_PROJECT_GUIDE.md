@@ -25,3 +25,9 @@ python3 tools/create-app.py ../downloads --name media_access --app-id dev.exampl
 ~~~
 
 `minimal`, `photo`, `local-media`, `protected`, `full-media`도 지원한다. `--no-camera`, `--no-microphone`, `--no-background-audio`는 해당 기능·권한 선택에 사용한다. `--bundle-id`와 `--application-id`는 플랫폼별 식별자를, `--storage-namespace`는 앱 ID 아래 저장소 이름을 지정한다. `--ios-min`·`--android-min`으로 기본값 이상을 선택한다. 생성 대상은 체크아웃 외부의 새 경로다. Windows 생성 실행은 대기 중이다.
+
+### 보호 재생·푸시·플랫폼 시험
+
+- `--preset protected`는 보호 다운로드와 iOS/Android 메모리 기반 플레이어를 포함한다. `--features protected-media`는 보호 다운로드만 필요할 때 사용한다. 실제 기기 시험 파일은 `--device-tests`에서 생성한다.
+- `--preset push`는 푸시와 공지를 선택한다. `--features push`와 `--features announcements`를 각각 사용할 수 있다. Xcode의 APNs 환경과 Firebase 프로젝트 옵션은 앱의 운영 배포를 준비할 때 검증한다.
+- macOS 생성기와 Windows GitHub 표준 러너의 생성 검사 명령은 `python3 tools/test-compose.py`다. Windows에서 `FLUTTER_BIN`을 `flutter.bat`의 경로로 지정할 수 있다.

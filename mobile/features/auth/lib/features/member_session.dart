@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'firebase_auth.dart';
 import 'network.dart';
+
+typedef MemberContext = ({String member, String session});
 
 class MemberSession {
   MemberSession({
@@ -26,6 +29,14 @@ class MemberSession {
   late final ApiClient client;
   Future<void> _pending = Future.value();
   _Session? _current;
+  final _changes = StreamController<MemberContext?>.broadcast(sync: true);
+  Stream<MemberContext?> get changes => _changes.stream;
+  MemberContext? get context {
+    final current = _current;
+    return current == null
+        ? null
+        : (member: current.member, session: current.id);
+  }
 
   String? get account => _current?.member;
   String? get sessionId => _current?.id;
@@ -43,6 +54,7 @@ class MemberSession {
   Future<void> restore() => _serial(() async {
     final saved = await _storage.read(key: _slot);
     if (saved == null) return;
+    final previous = context;
     try {
       _current = _Session.from(jsonDecode(saved) as Map<String, Object?>);
     } on Object {
@@ -52,6 +64,7 @@ class MemberSession {
     await _refreshWhenNeeded();
     try {
       await _api.read('/v1/me', protected: true);
+      if (!_changes.isClosed && previous != context) _changes.add(context);
     } on ApiFailure catch (error) {
       if (_credentialsRejected(error)) await _clear();
       rethrow;
@@ -150,15 +163,20 @@ class MemberSession {
 
   Future<void> _save(_Session session) async {
     await _storage.write(key: _slot, value: jsonEncode(session.toJson()));
+    final previous = context;
     _current = session;
+    if (!_changes.isClosed && previous != context) _changes.add(context);
   }
 
   Future<void> _clear() async {
+    final previous = context;
     _current = null;
+    if (!_changes.isClosed && previous != null) _changes.add(null);
     await _storage.delete(key: _slot);
   }
 
   void close() {
+    unawaited(_changes.close());
     _api.close();
     client.close();
     firebase.close();

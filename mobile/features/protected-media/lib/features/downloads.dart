@@ -276,6 +276,7 @@ class ProtectedDownloads {
     }
     final now = clock.current();
     if (now == null || !await _verify(lease, now)) {
+      if (now != null && lease.expires <= now) await _remove(entries, track);
       throw const ApiFailure(ApiIssue.forbidden);
     }
     await _saveClock();

@@ -8,9 +8,13 @@ import {
 } from '@simplewebauthn/server';
 import {type Env,bearer,db,fixedEqual,hash,integer,json,object,rate,reject,text,token} from './support';
 
-import {adminActions,role,type StaffActor} from './admin-actions';
+import {adminActions,recent,role,type StaffActor} from './admin-actions';
 
+import {deleteProviderAccounts} from './provider-deletion';
 import {memberServices} from './member-services';
+import {announcements} from './announcements';
+import {moderation} from './moderation';
+import {costReconciliation} from './cost-reconciliation';
 import {costDashboard} from './cost';
 
 const b64=(value:Uint8Array)=>btoa(String.fromCharCode(...value));
@@ -124,7 +128,11 @@ export async function admin(request:Request,env:Env,path:string) {
     const storage=env.MEDIA?await db(env,'SELECT count(*) objects,COALESCE(sum(bytes),0) bytes FROM media').first():null;
     const audits=['owner','approver'].includes(actor.role)
       ? await db(env,'SELECT event,target,at FROM audit ORDER BY id DESC LIMIT 30').all() : {results:[]};
-    return json({members:members.results,reports:reports.results,storage,audit:audits.results,role:actor.role,cost:await costDashboard(env)});
+    return json({members:members.results,reports:reports.results,storage,audit:audits.results,role:actor.role,cost:await costDashboard(env), capabilities:{
+      announcements:env.ANNOUNCEMENTS==='1', moderation:env.COMMUNITY==='1',
+      support:env.MEMBER_SERVICES==='1',
+      providerDeletion:!!env.FIREBASE_PROJECT||!!env.FIREBASE_EMULATOR,
+    }});
   }
   if(path==='/staff/suspend'&&method==='POST'){
     role(actor,'owner','moderator');
@@ -146,6 +154,20 @@ export async function admin(request:Request,env:Env,path:string) {
     ]);
     return json({hidden:true});
   }
+  if(path==='/staff/announcements'||path.startsWith('/staff/announcements/')) return announcements(request,env,path,actor);
+  if(path==='/staff/provider-deletions/retry'&&method==='POST'){
+    role(actor,'owner');
+    recent(actor);
+    await deleteProviderAccounts(env);
+    return json({processed:true});
+  }
+  if(path==='/staff/provider-deletions'&&method==='GET'){
+    role(actor,'owner');
+    return json(await db(env,`SELECT count(*) pending,
+      COALESCE(sum(CASE WHEN attempts>0 THEN 1 ELSE 0 END),0) retrying FROM provider_deletions`).first());
+  }
+  if(path==='/staff/cost/reconciliation') return costReconciliation(request,env,actor);
+  if(path==='/staff/moderation') return moderation(request,env,path,actor);
   if(path.startsWith('/staff/support/')) return memberServices(request,env,path,actor);
   return adminActions(request,env,path,actor);
 }

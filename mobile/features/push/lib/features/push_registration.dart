@@ -8,11 +8,21 @@ class PushRegistration {
 
   String get _path => '/v1/push/devices/$installation';
 
-  Future<void> sync(String token, {required bool ios}) async {
+  Future<void> sync(
+    String token, {
+    required bool ios,
+    String? session,
+    bool firebaseInstallation = false,
+  }) async {
     await api.write(
       'PUT',
       _path,
-      body: {'token': token, 'platform': ios ? 'ios' : 'android'},
+      headers: {'x-foundation-session': ?session},
+      body: {
+        'token': token,
+        'platform': ios ? 'ios' : 'android',
+        if (firebaseInstallation) 'kind': 'fid',
+      },
     );
   }
 

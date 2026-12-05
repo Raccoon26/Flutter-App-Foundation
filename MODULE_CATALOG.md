@@ -17,3 +17,10 @@
 | Testing | `mobile/**/test`, `server/*.test.mjs`, `tools/*-smoke.*`, Actions | [변경 시험 및 기존 증거](TEST_REPORT.md) |
 
 미완료 구현과 원본별 범위는 [재사용 감사표](REUSE_COVERAGE_MATRIX.md), 앱 준비 조건은 [운영 통합 목록](PRODUCTION_INTEGRATION_CHECKLIST.md)을 참조한다.
+
+### 선택형 통합
+
+- `protected-audio`는 `protected-media`의 다운로드를 iOS AVAudioPlayer / Android MediaPlayer 메모리 소스에 연결한다. `MemberProtectedAudio`는 계정 컨텍스트, 포그라운드 복귀, 온라인 권리 확인을 묶는다. 보호 소스는 화면을 떠날 때 재생을 중단한다. 일반 Audio의 선택형 백그라운드 재생은 기존 계약을 사용한다.
+- `push`는 FlutterFire 권한, APNs 준비 확인, FID 등록·갱신·등록 해제, 설정 이동을 제공한다. 서버가 앱 세션과 토큰을 연결한다. `announcements`는 인증된 공지 조회를 제공한다.
+- Admin은 공지 예약·철회, 댓글과 미디어 숨김, 신고 처리, FAQ 편집, 계정 삭제 큐와 공급자 사용량 대사를 제공한다. 기능이 켜진 서버에서 역할별 API가 활성화된다.
+- Backup의 `rotateSnapshot`과 `pruneSnapshots`는 최소 보존 개수와 최대 기간을 적용한다. 새 아카이브는 서명된 생성 시각을 포함한다.

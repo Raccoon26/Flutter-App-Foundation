@@ -1,8 +1,11 @@
+import {announcements} from './announcements';
 import {community} from './community';
 import {identity} from './identity';
+import {deleteProviderAccounts} from './provider-deletion';
 import {protectedMedia} from './protected';
 import {deliverPush,fcmSender,pushDevice} from './push';
 import {memberServices} from './member-services';
+import {importProviderUsage} from './cost-reconciliation';
 import {admin} from './staff';
 import {type Env,db,HttpError,json,reject} from './support';
 
@@ -43,9 +46,10 @@ export default {
       if(path.startsWith('/staff/')) return await admin(request,env,path);
       if(path.startsWith('/v1/session')||(path==='/v1/me'||path.startsWith('/v1/me/terms'))){
         const result=await identity(request,env,path);
-        if(path==='/v1/me'&&request.method==='DELETE') ctx.waitUntil(sweep(env).catch(reportFailure));
+        if(path==='/v1/me'&&request.method==='DELETE') ctx.waitUntil(Promise.all([sweep(env),deleteProviderAccounts(env)]).catch(reportFailure));
         return result;
       }
+      if(path==='/v1/announcements') return await announcements(request,env,path);
       if(path.startsWith('/v1/support/')) return await memberServices(request,env,path);
       if(path.startsWith('/v1/push/devices/')) return await pushDevice(request,env,path);
       if(path.startsWith('/v1/protected/')) return await protectedMedia(request,env,path);
@@ -57,8 +61,14 @@ export default {
       return json({error:{code:'unavailable',requestId}},503,{'x-request-id':requestId,'retry-after':'2'});
     }
   },
-  async scheduled(_controller:ScheduledController,env:Env){
-    await sweep(env);
+  async scheduled(controller:ScheduledController,env:Env){
+    if(env.COST_CONTROL==='1'&&env.COST_RECONCILE_DAILY==='1'&&env.COST_PROVIDER){
+      const day=new Date(controller.scheduledTime-86400000).toISOString().slice(0,10);
+      const imported=await db(env,'SELECT 1 FROM provider_usage_daily WHERE provider=? AND day=?',
+        env.COST_PROVIDER_NAME??'',day).first();
+      if(!imported) await importProviderUsage(env,day).catch(reportFailure);
+    }
+    await Promise.all([sweep(env),deleteProviderAccounts(env)]);
     if(env.DEV_MODE==='local' && env.PUSH_TEST==='1'){
       await deliverPush(env,fcmSender('fixture',async()=>'fixture-oauth'));
     }else if(env.PUSH==='1' && env.FCM_PROJECT && env.FCM_TOKEN_PROVIDER && env.DEV_MODE!=='local'){

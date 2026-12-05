@@ -6,7 +6,7 @@ export function role(actor:StaffActor,...allowed:string[]) {
   if(!allowed.includes(actor.role)) return reject(403,'staff_forbidden');
 }
 
-function recent(actor:StaffActor){
+export function recent(actor:StaffActor){
   if(Date.now()-actor.authenticated>300000) return reject(403,'staff_recent_passkey_required');
 }
 

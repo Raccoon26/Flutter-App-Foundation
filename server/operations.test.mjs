@@ -22,6 +22,17 @@ async function setup(t,options={}){
   return {mf,db,request,signIn};
 }
 
+async function staffSession(db,role,age=0){
+    const id=randomUUID(),credential=randomUUID(),access=randomBytes(32).toString('hex');
+    await db.batch([
+      db.prepare('INSERT INTO staff_key VALUES (?,?,0)').bind(credential,'fixture'),
+      db.prepare('INSERT INTO staff_accounts(id,credential,role) VALUES (?,?,?)').bind(id,credential,role),
+      db.prepare('INSERT INTO staff_session VALUES (?,?)').bind(hash(access),Date.now()+900000),
+      db.prepare('INSERT INTO staff_session_actor VALUES (?,?,?)').bind(hash(access),id,Date.now()-age),
+    ]);
+    return access;
+}
+
 test('boards, optimistic revisions, Japanese search and actor-specific visibility',async t=>{
   const {request,signIn}=await setup(t,{bindings:{COMMUNITY_BOARDS:'general,sky'}});
   const a=await signIn('actor'), b=await signIn('reader');
@@ -48,18 +59,8 @@ test('boards, optimistic revisions, Japanese search and actor-specific visibilit
 
 test('staff roles, approval independence, reauthentication, support and protected cost paths',async t=>{
   const {db,request,signIn}=await setup(t,{memberServices:true,bindings:{COST_CONTROL:'1',DAILY_COMMUNITY_WRITES:'1'}});
-  const staff=async(role,age=0)=>{
-    const id=randomUUID(),credential=randomUUID(),access=randomBytes(32).toString('hex');
-    await db.batch([
-      db.prepare('INSERT INTO staff_key VALUES (?,?,0)').bind(credential,'fixture'),
-      db.prepare('INSERT INTO staff_accounts(id,credential,role) VALUES (?,?,?)').bind(id,credential,role),
-      db.prepare('INSERT INTO staff_session VALUES (?,?)').bind(hash(access),Date.now()+900000),
-      db.prepare('INSERT INTO staff_session_actor VALUES (?,?,?)').bind(hash(access),id,Date.now()-age),
-    ]);
-    return access;
-  };
-  const root=await staff('owner'),other=await staff('approver'),readOnly=await staff('viewer');
-  const support=await staff('support'),oldApprover=await staff('approver',350000);
+  const root=await staffSession(db,'owner'),other=await staffSession(db,'approver'),readOnly=await staffSession(db,'viewer');
+  const support=await staffSession(db,'support'),oldApprover=await staffSession(db,'approver',350000);
   const a=await signIn('customer'),b=await signIn('separate');
   assert.equal((await request('/v1/posts','POST',null,{body:'Denied',key:'anonymous'})).status,401);
   assert.equal((await request('/v1/posts','POST',a.access,{body:'First',key:'first-request'})).status,201);
@@ -112,4 +113,64 @@ test('FCM v1 synthetic APNs contract retries and filters hidden targets',async t
   await worker.scheduled();
   assert.equal(sends.length,1);
   assert.equal((await db.prepare('SELECT done FROM push_outbox').first()).done,1);
+  assert.equal((await request('/v1/session','DELETE',member.access)).status,200);
+  const stale=await db.prepare('SELECT session FROM push_device_sessions WHERE device=?').bind(device).first();
+  assert.equal(stale,null);
+  assert.equal((await request('/v1/push/devices/'+device,'PUT',sender.access,{token,platform:'ios'},
+    {'x-foundation-session':member.sessionId})).status,409);
+  const fid='a'.repeat(22);
+  assert.equal((await request('/v1/push/devices/'+device,'PUT',sender.access,{token:fid,platform:'ios',kind:'fid'},
+    {'x-foundation-session':sender.sessionId})).status,200);
+  const revived=await signIn('pushowner');
+  const second=await request('/v1/posts','POST',sender.access,{body:'Second',key:'push-fid-key'}).then(r=>r.json());
+  assert.equal((await request('/v1/posts/'+second.id+'/comments','POST',revived.access,{body:'Reply'})).status,201);
+  await worker.scheduled();
+  assert.equal(sends.length,2);
+  assert.equal(sends[1].body.message.fid,fid);
+  assert.equal(sends[1].body.message.token,undefined);
+});
+
+test('announcement publication, scheduled visibility, moderation and provider usage import',async t=>{
+  const today=new Date().toISOString().slice(0,10);
+  let providerScope='fixture';
+  const {db,request,signIn}=await setup(t,{announcements:true,
+    bindings:{COST_CONTROL:'1',COST_PROVIDER_NAME:'fixture',COST_USAGE_SCOPE:'fixture'},
+    services:{COST_PROVIDER:request=>{
+      const url=new URL(request.url);
+      return Response.json({day:url.searchParams.get('day'),provider:'fixture',scope:providerScope,
+        usage:{community_writes:4,worker_requests:20,d1_read_rows:11,r2_bytes:9}});
+    }},
+  });
+  const viewer=await signIn('reader2');
+  const owner=await staffSession(db,'owner'),moderator=await staffSession(db,'moderator');
+  const title='Fixture announcement',body='Fixture text';
+  const drafted=await request('/staff/announcements','POST',owner,{title,body});
+  assert.equal(drafted.status,201);
+  const {id,revision}=await drafted.json();
+  const url='/staff/announcements/'+id, memberUrl='/v1/announcements';
+  const list=async()=> (await request(memberUrl,'GET',viewer.access).then(r=>r.json())).items;
+  assert.deepEqual(await list(),[]);
+  const publish={title,body,revision,state:'published',publishAt:Date.now()+60000};
+  assert.equal((await request(url,'PUT',moderator,publish)).status,403);
+  assert.equal((await request(url,'PUT',owner,publish)).status,200);
+  assert.deepEqual(await list(),[]);
+  assert.equal((await request(url,'PUT',owner,publish)).status,409);
+  assert.equal((await request(url,'PUT',owner,{...publish,revision:1,publishAt:0})).status,200);
+  assert.equal((await list())[0].id,id);
+  assert.equal((await request(url,'PUT',owner,{title,body,revision:2,state:'withdrawn'})).status,200);
+  assert.deepEqual(await list(),[]);
+  const post=await request('/v1/posts','POST',viewer.access,{body,key:'moderation-request'}).then(r=>r.json());
+  const comment=await request('/v1/posts/'+post.id+'/comments','POST',viewer.access,{body}).then(r=>r.json());
+  assert.equal((await request('/staff/moderation','POST',moderator,{kind:'comment',id:comment.id})).status,200);
+  assert.deepEqual((await request('/v1/posts/'+post.id+'/comments','GET',viewer.access).then(r=>r.json())).items,[]);
+  const cost='/staff/cost/reconciliation';
+  assert.equal((await request(cost,'POST',moderator,{day:today})).status,403);
+  assert.equal((await request(cost,'POST',owner,{day:'2026-02-30'})).status,400);
+  assert.equal((await request(cost,'POST',owner,{day:today})).status,200);
+  const {meters}=await request(cost+'?day='+today,'GET',owner).then(r=>r.json());
+  assert.deepEqual(meters.find(row=>row.metric==='community_writes'),
+    {metric:'community_writes',local:2,provider:4,delta:2});
+  assert.equal(meters.find(row=>row.metric==='d1_read_rows').delta,null);
+  providerScope='foreign';
+  assert.equal((await request(cost,'POST',owner,{day:today})).status,503);
 });
