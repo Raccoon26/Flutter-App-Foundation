@@ -7,6 +7,11 @@ import 'package:go_router/go_router.dart';
 import 'store.dart';
 
 typedef FeaturePage = Widget Function(BuildContext context);
+typedef FoundationShellBuilder = Widget Function(
+  BuildContext context,
+  StatefulNavigationShell navigation,
+  FoundationConfig config,
+);
 
 class FoundationConfig {
   const FoundationConfig({
@@ -17,12 +22,21 @@ class FoundationConfig {
     required this.locales,
     required this.tabs,
     this.pages = const {},
+    this.shellBuilder,
+    this.storageNamespace,
+    this.theme,
+    this.darkTheme,
+    this.themeMode,
   });
 
   final String id, title, language;
   final int seed;
   final List<String> locales, tabs;
   final Map<String, FeaturePage> pages;
+  final FoundationShellBuilder? shellBuilder;
+  final String? storageNamespace;
+  final ThemeData? theme, darkTheme;
+  final ThemeMode? themeMode;
 }
 
 final databaseProvider = Provider<FoundationDatabase>(
@@ -36,6 +50,7 @@ const _strings = <String, List<String>>{
   'home': ['Home', 'ホーム', '홈'],
   'settings': ['Settings', '設定', '설정'],
   'community': ['Community', '交流', '커뮤니티'],
+  'gallery': ['Gallery', 'ギャラリー', '갤러리'],
   'audio': ['Audio', '音声', '오디오'],
   'note': ['Local note', '端末メモ', '로컬 메모'],
   'saved': ['Saved', '保存しました', '저장했습니다'],
@@ -64,7 +79,10 @@ class FoundationApp extends StatefulWidget {
 class _FoundationAppState extends State<FoundationApp> {
   late Locale _locale = Locale(widget.config.language);
   late final _database =
-      widget.database ?? FoundationDatabase.local(widget.config.id);
+      widget.database ??
+      FoundationDatabase.local(
+        widget.config.storageNamespace ?? widget.config.id,
+      );
   late final GoRouter _router = GoRouter(
     restorationScopeId: 'router',
     initialLocation: '/${widget.config.tabs.first}',
@@ -79,31 +97,34 @@ class _FoundationAppState extends State<FoundationApp> {
     routes: [
       StatefulShellRoute.indexedStack(
         restorationScopeId: 'tabs',
-        builder: (context, state, shell) => Scaffold(
-          appBar: AppBar(title: Text(widget.config.title)),
-          body: shell,
-          bottomNavigationBar: widget.config.tabs.length < 2
-              ? null
-              : NavigationBar(
-                  selectedIndex: shell.currentIndex,
-                  onDestinationSelected: (index) => shell.goBranch(index),
-                  destinations: [
-                    for (final tab in widget.config.tabs)
-                      NavigationDestination(
-                        icon: Semantics(
-                          identifier: 'foundation.tab.$tab',
-                          child: Icon(switch (tab) {
-                            'settings' => Icons.settings_outlined,
-                            'community' => Icons.forum_outlined,
-                            'audio' => Icons.headphones,
-                            _ => Icons.home_outlined,
-                          }),
-                        ),
-                        label: label(context, tab),
-                      ),
-                  ],
-                ),
-        ),
+        builder: (context, state, shell) =>
+            widget.config.shellBuilder?.call(context, shell, widget.config) ??
+            Scaffold(
+              appBar: AppBar(title: Text(widget.config.title)),
+              body: shell,
+              bottomNavigationBar: widget.config.tabs.length < 2
+                  ? null
+                  : NavigationBar(
+                      selectedIndex: shell.currentIndex,
+                      onDestinationSelected: (index) => shell.goBranch(index),
+                      destinations: [
+                        for (final tab in widget.config.tabs)
+                          NavigationDestination(
+                            icon: Semantics(
+                              identifier: 'foundation.tab.$tab',
+                              child: Icon(switch (tab) {
+                                'settings' => Icons.settings_outlined,
+                                'community' => Icons.forum_outlined,
+                                'audio' => Icons.headphones,
+                                'gallery' => Icons.photo_library_outlined,
+                                _ => Icons.home_outlined,
+                              }),
+                            ),
+                            label: label(context, tab),
+                          ),
+                      ],
+                    ),
+            ),
         branches: [
           for (final tab in widget.config.tabs)
             StatefulShellBranch(
@@ -111,26 +132,29 @@ class _FoundationAppState extends State<FoundationApp> {
               routes: [
                 GoRoute(
                   path: '/$tab',
-                  builder: (context, state) => switch (tab) {
-                    'home' => const _Notes(),
-                    'settings' => ListView(
-                      children: [
-                        for (final lang in widget.config.locales)
-                          ListTile(
-                            title: Text(
-                              const {
-                                'en': 'English',
-                                'ja': '日本語',
-                                'ko': '한국어',
-                              }[lang]!,
-                            ),
-                            selected: _locale.languageCode == lang,
-                            onTap: () => setState(() => _locale = Locale(lang)),
-                          ),
-                      ],
-                    ),
-                    _ => widget.config.pages[tab]!(context),
-                  },
+                  builder: (context, state) =>
+                      widget.config.pages[tab]?.call(context) ??
+                      switch (tab) {
+                        'home' => const _Notes(),
+                        'settings' => ListView(
+                          children: [
+                            for (final lang in widget.config.locales)
+                              ListTile(
+                                title: Text(
+                                  const {
+                                    'en': 'English',
+                                    'ja': '日本語',
+                                    'ko': '한국어',
+                                  }[lang]!,
+                                ),
+                                selected: _locale.languageCode == lang,
+                                onTap: () =>
+                                    setState(() => _locale = Locale(lang)),
+                              ),
+                          ],
+                        ),
+                        _ => const SizedBox.shrink(),
+                      },
                 ),
               ],
             ),
@@ -159,9 +183,15 @@ class _FoundationAppState extends State<FoundationApp> {
       locale: _locale,
       supportedLocales: widget.config.locales.map(Locale.new).toList(),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Color(widget.config.seed)),
-      ),
+      darkTheme: widget.config.darkTheme,
+      themeMode: widget.config.themeMode,
+      theme:
+          widget.config.theme ??
+          ThemeData(
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: Color(widget.config.seed),
+            ),
+          ),
     ),
   );
 }

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import 'network.dart';
+import 'community_repository.dart';
 import 'photo_bridge.dart';
 import 'vault.dart';
 
@@ -17,8 +18,18 @@ typedef ObjectMap = Map<String, Object?>;
 List<ObjectMap> entries(ObjectMap result) =>
     (result['items'] as List).cast<ObjectMap>();
 
+typedef CommunityIdentity = ({
+  ApiClient api,
+  Future<void> Function() restore,
+  Future<void> Function(String email, String password) signIn,
+  Future<void> Function() logout,
+  String? Function() account,
+  void Function() close,
+});
+
 class CommunityPage extends ConsumerStatefulWidget {
-  const CommunityPage({super.key});
+  const CommunityPage({super.key, this.identity});
+  final CommunityIdentity? Function(String namespace)? identity;
   @override
   ConsumerState<CommunityPage> createState() => _CommunityPageState();
 }
@@ -31,6 +42,8 @@ class _CommunityPageState extends ConsumerState<CommunityPage>
   late final _config = ref.read(projectProvider);
   late final _vault = PrivateDocuments(ref.read(databaseProvider), _config.id);
   final _email = TextEditingController();
+  final _password = TextEditingController();
+  CommunityIdentity? _identity;
   final _search = TextEditingController();
   ApiClient? _api;
   String? _token, _owner, _name, _error;
@@ -49,7 +62,19 @@ class _CommunityPageState extends ConsumerState<CommunityPage>
     final host = defaultTargetPlatform == TargetPlatform.android
         ? '10.0.2.2'
         : '127.0.0.1';
-    if (origin.isNotEmpty || _local) {
+    _identity = widget.identity?.call(_config.id);
+    if (_identity case final identity?) {
+      _api = identity.api;
+      unawaited(
+        _action(() async {
+          await identity.restore();
+          if (identity.account() != null) {
+            await _verify();
+            await _feed();
+          }
+        }),
+      );
+    } else if (origin.isNotEmpty || _local) {
       _api = ApiClient(
         Uri.parse(origin.isEmpty ? 'http://$host:8787' : origin),
         tokenSource: () async => _token,
@@ -125,11 +150,10 @@ class _CommunityPageState extends ConsumerState<CommunityPage>
     _loadingFeed = true;
     final session = _session;
     try {
-      final result = await _api!.read(
-        '/v1/posts',
-        query: {'q': _search.text.trim(), if (more) 'before': '$_cursor'},
+      final result = await CommunityRepository(_api!, _vault).feed(
+        query: _search.text.trim(),
+        cursor: more ? _cursor : null,
         scope: _scope,
-        protected: true,
       );
       if (mounted && session == _session) {
         setState(() {
@@ -158,8 +182,13 @@ class _CommunityPageState extends ConsumerState<CommunityPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _api?.close();
+    if (_identity case final identity?) {
+      identity.close();
+    } else {
+      _api?.close();
+    }
     _email.dispose();
+    _password.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -185,6 +214,20 @@ class _CommunityPageState extends ConsumerState<CommunityPage>
     );
     final tags = TextEditingController();
     final selected = <Attachment>[];
+    Timer? draftTimer;
+    var draftWrite = Future<void>.value();
+    void keepDraft() {
+      draftTimer?.cancel();
+      draftTimer = Timer(const Duration(milliseconds: 600), () {
+        final value = utf8.encode(note.text);
+        draftWrite = draftWrite
+            .then((_) => _vault.save(owner, 'new-post', value))
+            .catchError((Object error) {
+              if (mounted) setState(() => _error = 'Draft could not be saved');
+            });
+      });
+    }
+
     try {
       final submitted = await showDialog<bool>(
         context: context,
@@ -197,6 +240,7 @@ class _CommunityPageState extends ConsumerState<CommunityPage>
                 children: [
                   TextField(
                     controller: note,
+                    onChanged: (_) => keepDraft(),
                     maxLength: 3000,
                     decoration: const InputDecoration(labelText: 'Post text'),
                   ),
@@ -221,16 +265,17 @@ class _CommunityPageState extends ConsumerState<CommunityPage>
                           },
                           child: Text('Photos (${selected.length})'),
                         ),
-                        OutlinedButton(
-                          onPressed: () async {
-                            if (selected.length >= 6) return;
-                            final file = await capturePhoto();
-                            if (file != null && context.mounted) {
-                              update(() => selected.add(file));
-                            }
-                          },
-                          child: const Text('Camera'),
-                        ),
+                        if (cameraEnabled)
+                          OutlinedButton(
+                            onPressed: () async {
+                              if (selected.length >= 6) return;
+                              final file = await capturePhoto();
+                              if (file != null && context.mounted) {
+                                update(() => selected.add(file));
+                              }
+                            },
+                            child: const Text('Camera'),
+                          ),
                       ],
                     ),
                 ],
@@ -249,9 +294,11 @@ class _CommunityPageState extends ConsumerState<CommunityPage>
           ),
         ),
       );
-      if (!mounted || _owner != owner || submitted == null) return;
+      draftTimer?.cancel();
+      await draftWrite;
+      if (!mounted || _owner != owner) return;
       await _vault.save(owner, 'new-post', utf8.encode(note.text));
-      if (!submitted) return;
+      if (submitted != true) return;
       final tagList = tags.text
           .split(',')
           .map((tag) => tag.trim())
@@ -268,17 +315,19 @@ class _CommunityPageState extends ConsumerState<CommunityPage>
         '/v1/posts',
         body: {'key': key, 'body': note.text, 'tags': tagList},
       );
-      for (final photo in prepared) {
-        await _api!.write(
-          'POST',
-          '/v1/posts/${result['id']}/photos',
-          upload: photo,
-          uploadMime: 'image/jpeg',
+      final repository = CommunityRepository(_api!, _vault);
+      for (var index = 0; index < prepared.length; index++) {
+        if (_owner != owner) return;
+        await repository.uploadPhoto(
+          result['id'] as int,
+          prepared[index],
+          requestId: '$key-$index',
         );
       }
       await _vault.save(owner, 'new-post', []);
       await _feed();
     } finally {
+      draftTimer?.cancel();
       note.dispose();
       tags.dispose();
     }
@@ -398,7 +447,32 @@ class _CommunityPageState extends ConsumerState<CommunityPage>
         if (_error != null) Semantics(liveRegion: true, child: Text(_error!)),
         if (_busy) const LinearProgressIndicator(),
         if (_owner == null) ...[
-          if (_local) ...[
+          if (_identity case final identity?) ...[
+            TextField(
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: 'Email'),
+            ),
+            TextField(
+              controller: _password,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Password'),
+            ),
+            FilledButton(
+              onPressed: _busy
+                  ? null
+                  : () => _action(() async {
+                      try {
+                        await identity.signIn(_email.text, _password.text);
+                        await _verify();
+                        await _feed();
+                      } finally {
+                        if (mounted) _password.clear();
+                      }
+                    }),
+              child: const Text('Sign in'),
+            ),
+          ] else if (_local) ...[
             Semantics(
               identifier: 'foundation.auth.email',
               child: TextField(
@@ -435,7 +509,11 @@ class _CommunityPageState extends ConsumerState<CommunityPage>
                 onPressed: _busy
                     ? null
                     : () => _action(() async {
-                        await _api!.write('DELETE', '/v1/session');
+                        if (_identity case final identity?) {
+                          await identity.logout();
+                        } else {
+                          await _api!.write('DELETE', '/v1/session');
+                        }
                         await _reset();
                       }),
                 child: const Text('Sign out'),

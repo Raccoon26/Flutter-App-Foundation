@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS protected_assets(
+  id TEXT PRIMARY KEY, object_key TEXT NOT NULL, etag TEXT NOT NULL, sha256 TEXT NOT NULL,
+  version INTEGER NOT NULL, bytes INTEGER NOT NULL, title TEXT NOT NULL, duration_ms INTEGER NOT NULL,
+  revoked INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS protected_grants(
+  asset TEXT REFERENCES protected_assets ON DELETE CASCADE,
+  member TEXT REFERENCES members ON DELETE CASCADE,
+  expires INTEGER NOT NULL,
+  PRIMARY KEY(asset,member)
+);

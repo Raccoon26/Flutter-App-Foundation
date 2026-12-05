@@ -3,21 +3,38 @@ import UIKit
 // BEGIN PHOTOS
 import ImageIO
 // END PHOTOS
-// BEGIN AUDIO
+// BEGIN AUDIO_FRAMEWORK
 import AVFoundation
+// END AUDIO_FRAMEWORK
+// BEGIN RECORDING
 import UniformTypeIdentifiers
-// END AUDIO
+// END RECORDING
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
-// BEGIN AUDIO
+// BEGIN RECORDING
   private let studioAudio = StudioAudio()
-// END AUDIO
+// END RECORDING
+// BEGIN PROTECTED_AUDIO
+  private lazy var protectedAudio = FoundationProtectedAudio()
+// END PROTECTED_AUDIO
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-// BEGIN AUDIO
+// BEGIN PUSH
+    FlutterMethodChannel(name: "@CHANNEL@/push-settings", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+      .setMethodCallHandler { call, result in
+        guard call.method == "open" else { result(FlutterMethodNotImplemented); return }
+        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        result(nil)
+      }
+// END PUSH
+// BEGIN PROTECTED_AUDIO
+    FlutterMethodChannel(name: "@CHANNEL@/protected-audio", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+      .setMethodCallHandler { [weak self] call, result in self?.protectedAudio.handle(call, result) }
+// END PROTECTED_AUDIO
+// BEGIN RECORDING
     FlutterMethodChannel(name: "@CHANNEL@/audio", binaryMessenger: engineBridge.applicationRegistrar.messenger())
       .setMethodCallHandler { [studioAudio] call, result in studioAudio.handle(call, result) }
-// END AUDIO
+// END RECORDING
 // BEGIN PHOTOS
     let photos = FlutterMethodChannel(
       name: "@CHANNEL@/photos",
@@ -71,7 +88,7 @@ import UniformTypeIdentifiers
   }
 // END PHOTOS
 }
-// BEGIN AUDIO
+// BEGIN RECORDING
 final class StudioAudio: NSObject, UIDocumentPickerDelegate {
   private var recorder: AVAudioRecorder?
   private var source: URL?
@@ -344,4 +361,106 @@ final class StudioAudio: NSObject, UIDocumentPickerDelegate {
 
   private enum StudioFailure: Error { case operation }
 }
-// END AUDIO
+// END RECORDING
+
+// BEGIN PROTECTED_AUDIO
+final class FoundationProtectedAudio: NSObject, AVAudioPlayerDelegate {
+  private var player: AVAudioPlayer?
+  private var expiry: Timer?
+  private var owner: String?
+  private var observers = [NSObjectProtocol]()
+
+  override init() {
+    super.init()
+    let center = NotificationCenter.default
+    observers = [
+      center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) {
+        [weak self] _ in self?.stop()
+      },
+      center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) {
+        [weak self] notification in
+        if notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue {
+          self?.stop()
+        }
+      },
+    ]
+  }
+
+  deinit {
+    for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    stop()
+  }
+
+  func handle(_ call: FlutterMethodCall, _ result: FlutterResult) {
+    let args = call.arguments as? [String: Any]
+    let requestedOwner = args?["owner"] as? String
+    switch call.method {
+    case "play":
+      guard let requestedOwner, requestedOwner.count == 24,
+        let bytes = args?["bytes"] as? FlutterStandardTypedData,
+        (1...26_214_400).contains(bytes.data.count),
+        let lease = args?["leaseMs"] as? Int, (1...259_200_000).contains(lease),
+        UIApplication.shared.applicationState != .background else {
+        result(FlutterError(code: "invalid_protected_audio", message: nil, details: nil))
+        return
+      }
+      stop()
+      let deadline = ProcessInfo.processInfo.systemUptime + Double(lease) / 1000
+      do {
+        let next = try AVAudioPlayer(data: bytes.data, fileTypeHint: AVFileType.m4a.rawValue)
+        try AVAudioSession.sharedInstance().setCategory(.playback)
+        try AVAudioSession.sharedInstance().setActive(true)
+        player = next
+        owner = requestedOwner
+        next.delegate = self
+        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+        guard remaining > 0 && next.play() else { throw PlaybackFailure.unavailable }
+        schedule(remaining)
+        result(nil)
+      } catch {
+        stop()
+        result(FlutterError(code: "protected_audio_unavailable", message: nil, details: nil))
+      }
+    case "renew":
+      if requestedOwner != nil, owner == requestedOwner, let lease = args?["leaseMs"] as? Int, (1...259_200_000).contains(lease) {
+        schedule(Double(lease) / 1000)
+      }
+      result(nil)
+    case "stop":
+      if requestedOwner != nil && owner == requestedOwner { stop() }
+      result(nil)
+    case "isPlaying":
+      result(requestedOwner != nil && owner == requestedOwner && (player?.isPlaying ?? false))
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private enum PlaybackFailure: Error { case unavailable }
+
+  private func schedule(_ duration: TimeInterval) {
+    expiry?.invalidate()
+    expiry = Timer.scheduledTimer(withTimeInterval: duration, repeats: false) { [weak self] _ in
+      self?.stop()
+    }
+  }
+
+  private func stop() {
+    expiry?.invalidate()
+    expiry = nil
+    owner = nil
+    guard let current = player else { return }
+    current.stop()
+    player = nil
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+  }
+
+  func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+    if self.player === player { stop() }
+  }
+
+  func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+    if self.player === player { stop() }
+  }
+}
+// END PROTECTED_AUDIO

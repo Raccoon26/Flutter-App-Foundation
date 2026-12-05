@@ -3,10 +3,9 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:audio_service/audio_service.dart';
-import 'package:audio_session/audio_session.dart';
+import 'package:audio_service/audio_service.dart' show PlaybackState;
 import 'package:flutter/services.dart';
-import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
+import 'package:flutter/foundation.dart' show ValueListenable;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
@@ -15,139 +14,14 @@ import 'package:path_provider/path_provider.dart';
 
 import '../app.dart';
 import 'vault.dart';
+import 'player.dart';
+
+export 'player.dart';
+
+const recordingEnabled = true;
 
 Widget audioPage(BuildContext context) => const AudioPage();
-AudioProgress progressSample(Duration position, Duration buffered) =>
-    (position: position, buffered: buffered);
-typedef AudioProgress = ({Duration position, Duration buffered});
-
-class FoundationPlayer extends BaseAudioHandler {
-  FoundationPlayer(this.preferences, this.namespace) {
-    _subscriptions.add(player.playbackEventStream.listen((_) => _publish()));
-    _subscriptions.add(
-      player.positionStream.listen((position) {
-        progress.value = progressSample(position, player.bufferedPosition);
-      }),
-    );
-    _subscriptions.add(
-      player.bufferedPositionStream.listen((buffered) {
-        progress.value = progressSample(player.position, buffered);
-      }),
-    );
-  }
-
-  final String namespace;
-  final PrivateDocuments preferences;
-  final player = AudioPlayer();
-  final progress = ValueNotifier<AudioProgress>(
-    progressSample(Duration.zero, Duration.zero),
-  );
-  final _subscriptions = <StreamSubscription<Object?>>[];
-  String? _id;
-
-  Future<void> open(
-    String id,
-    Uri source,
-    String title, {
-    Duration? start,
-  }) async {
-    if (source.scheme != 'file' && source.scheme != 'https') {
-      throw ArgumentError('Only local files and HTTPS are supported');
-    }
-    await player.setAudioSource(
-      AudioSource.uri(source),
-      initialPosition: start,
-    );
-    _id = id;
-    mediaItem.add(MediaItem(id: id, title: title, duration: player.duration));
-    _publish();
-  }
-
-  void _publish() {
-    playbackState.add(
-      PlaybackState(
-        controls: [
-          if (player.playing) MediaControl.pause else MediaControl.play,
-          MediaControl.stop,
-        ],
-        systemActions: const {MediaAction.seek},
-        androidCompactActionIndices: const [0],
-        processingState: switch (player.processingState) {
-          ProcessingState.idle => AudioProcessingState.idle,
-          ProcessingState.loading => AudioProcessingState.loading,
-          ProcessingState.buffering => AudioProcessingState.buffering,
-          ProcessingState.ready => AudioProcessingState.ready,
-          ProcessingState.completed => AudioProcessingState.completed,
-        },
-        playing: player.playing,
-        updatePosition: player.position,
-        bufferedPosition: player.bufferedPosition,
-        speed: player.speed,
-      ),
-    );
-  }
-
-  @override
-  Future<void> play() async {
-    if (player.processingState == ProcessingState.completed) {
-      await player.seek(Duration.zero);
-    }
-    unawaited(player.play());
-  }
-
-  @override
-  Future<void> pause() async {
-    await player.pause();
-    await savePosition();
-  }
-
-  Future<void> savePosition() async {
-    final current = _id;
-    if (current == null) return;
-    final data = ByteData(8)..setInt64(0, player.position.inMilliseconds);
-    await preferences.save(
-      'local-media',
-      'position.$current',
-      data.buffer.asUint8List(),
-    );
-  }
-
-  Future<Duration> startFor(String id) async {
-    final saved = await preferences.read('local-media', 'position.$id');
-    if (saved == null || saved.length != 8) return Duration.zero;
-    return Duration(milliseconds: ByteData.sublistView(saved).getInt64(0));
-  }
-
-  @override
-  Future<void> seek(Duration position) async {
-    await player.seek(position);
-    await savePosition();
-  }
-
-  @override
-  Future<void> stop() async {
-    await savePosition();
-    await player.stop();
-    await super.stop();
-  }
-}
-
 Future<FoundationPlayer>? _sharedPlayer;
-Future<FoundationPlayer> _startPlayer(
-  PrivateDocuments vault,
-  String namespace,
-) async {
-  final session = await AudioSession.instance;
-  await session.configure(const AudioSessionConfiguration.music());
-  final handle = await AudioService.init(
-    builder: () => FoundationPlayer(vault, namespace),
-    config: AudioServiceConfig(
-      androidNotificationChannelId: '$namespace.playback',
-      androidNotificationChannelName: 'Audio playback',
-    ),
-  );
-  return handle;
-}
 
 Uint8List syntheticTone(double hz) {
   const rate = 24000, samples = rate * 8;
@@ -271,7 +145,7 @@ class _AudioPageState extends ConsumerState<AudioPage>
 
   Future<FoundationPlayer> _player() async {
     try {
-      return _handler ??= await (_sharedPlayer ??= _startPlayer(
+      return _handler ??= await (_sharedPlayer ??= startFoundationPlayer(
         _vault,
         _app.id,
       ));
@@ -418,46 +292,47 @@ class _AudioPageState extends ConsumerState<AudioPage>
             },
           ),
         ],
-        const SizedBox(height: 20),
-        Wrap(
-          spacing: 8,
-          children: [
-            FilledButton(
-              onPressed: _busy ? null : () => _act(_record),
-              child: Text(_recording ? 'Finish recording' : 'Record audio'),
-            ),
-            if (_recording)
-              OutlinedButton(
-                onPressed: _busy
-                    ? null
-                    : () => _act(() async {
-                        await _native.invokeMethod<void>(
-                          _paused ? 'resume' : 'pause',
-                        );
-                        if (mounted) setState(() => _paused = !_paused);
-                      }),
-                child: Text(_paused ? 'Resume' : 'Pause'),
+        if (recordingEnabled) const SizedBox(height: 20),
+        if (recordingEnabled)
+          Wrap(
+            spacing: 8,
+            children: [
+              FilledButton(
+                onPressed: _busy ? null : () => _act(_record),
+                child: Text(_recording ? 'Finish recording' : 'Record audio'),
               ),
-            if (!_recording)
-              OutlinedButton(
-                onPressed: _busy
-                    ? null
-                    : () => _act(() async {
-                        final parts = await _native.invokeListMethod<Object?>(
-                          'pick',
-                          {'quality': 128, 'limitMs': 3600000},
-                        );
-                        for (final part in parts ?? []) {
-                          if (part is Map && part['path'] is String) {
-                            _recordings.add(File(part['path'] as String));
+              if (_recording)
+                OutlinedButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _act(() async {
+                          await _native.invokeMethod<void>(
+                            _paused ? 'resume' : 'pause',
+                          );
+                          if (mounted) setState(() => _paused = !_paused);
+                        }),
+                  child: Text(_paused ? 'Resume' : 'Pause'),
+                ),
+              if (!_recording)
+                OutlinedButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _act(() async {
+                          final parts = await _native.invokeListMethod<Object?>(
+                            'pick',
+                            {'quality': 128, 'limitMs': 3600000},
+                          );
+                          for (final part in parts ?? []) {
+                            if (part is Map && part['path'] is String) {
+                              _recordings.add(File(part['path'] as String));
+                            }
                           }
-                        }
-                        if (mounted) setState(() {});
-                      }),
-                child: const Text('Import audio'),
-              ),
-          ],
-        ),
+                          if (mounted) setState(() {});
+                        }),
+                  child: const Text('Import audio'),
+                ),
+            ],
+          ),
         for (var i = 0; i < _recordings.length; i++)
           ListTile(
             title: Text('Local recording ${i + 1}'),

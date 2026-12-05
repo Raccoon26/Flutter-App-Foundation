@@ -15,3 +15,7 @@
 Flutter, Android SDK와 시스템 이미지, Android Gradle 배포본, JDK, Firebase CLI, 기존 Pub 캐시를 재사용했다. Foundation 전용 Gradle 작업 캐시 약 2,160,796 KiB, npm 다운로드 캐시 303,468 KiB와 설치 디렉터리 282,700 KiB를 유지했다. 최신 iOS Simulator 앱·비서명 Media Release, Community/Media Debug APK와 Media AAB 및 합성 시험 로그를 보존했다. 산출물의 SHA-256은 Git 제외 경로 `.local/artifact-sha256.txt`에서 확인할 수 있다.
 
 Foundation의 추가 운영 서버 비용은 0엔이다. 공개 저장소 검증은 표준 GitHub-hosted 러너를 사용한다. [GitHub Actions 무료 범위](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+
+## FOUNDATION-02
+
+작업을 시작할 때 체크아웃은 4,175,368 KiB였다. 이전 APK/AAB 및 iOS 파일과 Pub·Gradle·npm 캐시를 보존했다. Flutter/Xcode/JDK, Android SDK와 API 36 에뮬레이터를 재사용했다. 선택형 생성물은 하나의 임시 폴더에 두었다. 정리 결과는 체크포인트를 참조한다. 유료 서버 및 CI 옵션을 활성화하지 않았다.

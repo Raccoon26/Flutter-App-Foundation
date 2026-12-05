@@ -57,6 +57,11 @@ class FoundationDatabase extends GeneratedDatabase {
     [owner, key, value],
   );
 
+  Future<void> remove(String owner, String key) => customStatement(
+    'DELETE FROM documents WHERE owner=? AND key=?',
+    [owner, key],
+  );
+
   Future<void> purge(String owner) =>
       customStatement('DELETE FROM documents WHERE owner=?', [owner]);
 }

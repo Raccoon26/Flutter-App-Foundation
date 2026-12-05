@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../lib/app.dart';
 import '../lib/store.dart';
+import '../lib/design.dart';
 
 void main() {
   test('database records and updates are scoped to an account', () async {
@@ -54,6 +55,41 @@ void main() {
     expect(find.text('Synthetic draft'), findsOneWidget);
     expect(find.text('커뮤니티'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('bottom and rail designs read the same headless storage', (
+    tester,
+  ) async {
+    final db = FoundationDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.save('device', 'note', 'Shared service data');
+    for (final builder in <FoundationShellBuilder?>[null, railShell]) {
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          FoundationApp(
+            FoundationConfig(
+              id: 'dev.foundation.design',
+              title: 'Shared storage',
+              seed: 0xff546aa9,
+              language: 'en',
+              locales: const ['en'],
+              tabs: const ['home', 'settings'],
+              shellBuilder: builder,
+            ),
+            database: db,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      });
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(builder == null ? NavigationBar : NavigationRail),
+        findsOneWidget,
+      );
+      expect(find.text('Shared service data'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets(
