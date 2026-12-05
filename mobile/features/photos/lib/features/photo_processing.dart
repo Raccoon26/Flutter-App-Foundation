@@ -52,12 +52,15 @@ Future<ProcessedPhoto> processPicked(
   bool avatar = false,
   PhotoPolicy policy = standardPhotoPolicy,
 }) async {
-  if (policy.longest < 128 ||
-      policy.longest > 4096 ||
-      policy.maxBytes < 16000 ||
-      policy.maxBytes > sourceLimit) {
-    throw ArgumentError('Photo policy exceeds local decode limits');
-  }
+  return processPhotoBytes(
+    await readPhotoSource(file),
+    namespace: namespace,
+    avatar: avatar,
+    policy: policy,
+  );
+}
+
+Future<Uint8List> readPhotoSource(XFile file) async {
   // Read under a hard cap even when a provider reports the wrong length.
   if (await file.length() > sourceLimit) throw const PhotoProblem();
   final builder = BytesBuilder(copy: false);
@@ -65,7 +68,22 @@ Future<ProcessedPhoto> processPicked(
     if (builder.length + chunk.length > sourceLimit) throw const PhotoProblem();
     builder.add(chunk);
   }
-  var bytes = builder.takeBytes();
+  return builder.takeBytes();
+}
+
+Future<ProcessedPhoto> processPhotoBytes(
+  Uint8List bytes, {
+  required String namespace,
+  bool avatar = false,
+  PhotoPolicy policy = standardPhotoPolicy,
+}) async {
+  if (policy.longest < 128 ||
+      policy.longest > 4096 ||
+      policy.maxBytes < 16000 ||
+      policy.maxBytes > sourceLimit) {
+    throw ArgumentError('Photo policy exceeds local decode limits');
+  }
+  if (bytes.length > sourceLimit) throw const PhotoProblem();
   if (_isHeic(bytes)) {
     try {
       bytes =

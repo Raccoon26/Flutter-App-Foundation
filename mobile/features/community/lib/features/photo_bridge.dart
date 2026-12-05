@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 const photosEnabled = false;
+const cameraEnabled = false;
 
 class Attachment {
   const Attachment();

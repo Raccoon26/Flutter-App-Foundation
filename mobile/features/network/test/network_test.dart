@@ -47,6 +47,30 @@ void main() {
       await cancelled;
     },
   );
+  test(
+    'protected read discards a response after the active account changes',
+    () async {
+      final transport = FakeTransport();
+      var current = 'first';
+      final client = ApiClient(
+        Uri.https('api.invalid'),
+        transport: transport,
+        tokenSource: () async => current,
+      );
+      addTearDown(client.close);
+      final future = client.read('/v1/posts', protected: true);
+      await Future<void>.delayed(Duration.zero);
+      current = 'second';
+      transport.pending.complete(const ApiReply(200, '{"items":[1]}'));
+      await expectLater(
+        future,
+        throwsA(
+          isA<ApiFailure>().having((e) => e.issue, 'issue', ApiIssue.cancelled),
+        ),
+      );
+    },
+  );
+
   test('local cleartext never accepts an off-device destination and relative paths do not replace the origin', () async {
     expect(() => ApiClient(Uri.http('outside.invalid')), throwsArgumentError);
     final client = ApiClient(

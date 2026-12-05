@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'photo_processing.dart';
 
 const photosEnabled = true;
+const cameraEnabled = true;
 
 class Attachment {
   const Attachment(this.file);
@@ -27,6 +28,7 @@ Future<List<Attachment>> selectPhotos(int limit) async {
 }
 
 Future<Attachment?> capturePhoto() async {
+  if (!cameraEnabled) return null;
   final file = await ImagePicker().pickImage(
     source: ImageSource.camera,
     requestFullMetadata: false,

@@ -15,3 +15,7 @@ Foundation 자체 코드에는 별도 오픈소스 라이선스를 지정하지 
 정확한 버전·무결성은 `package-lock.json`과 `mobile/locks/`에 있다. npm 잠금에 기재된 런타임/개발/플랫폼별 메타데이터와 설치된 Dart 패키지의 LICENSE를 조사했다. iOS 플러그인은 Flutter가 생성하는 SPM/프레임워크 의존성을 확인한다. Android Gradle은 생성 앱의 resolve된 라이브러리 기준으로 고지와 네이티브 라이브러리를 재확인한다. Firebase Emulator CLI와 Chromium은 로컬 검증 도구이며 저장소나 앱에 버전별 바이너리를 넣지 않는다.
 
 배포하는 바이너리에는 최종 platform별 그래프와 플러그인의 고지를 보존해야 한다. 여기 기록된 일부 직접 의존성만으로 최종 배포의 라이선스 검토를 대체할 수 없다. 실제 서비스의 법적 약관·개인정보 정책은 서비스별 검토를 거친다.
+
+## FOUNDATION-02
+
+새 네이티브 Firebase SDK와 npm 직접 의존성을 추가하지 않았다. Photo·Protected·Full Media 잠금은 기존 패키지 조합을 해석해 저장했다. 설치 파일의 `image_picker 1.2.4`(Flutter BSD 계열), `just_audio 0.10.6`(MIT), `flutter_secure_storage 11.2.0`(BSD-3-Clause), `cryptography 2.9.0`(Apache-2.0)의 고지를 대조했다. 실제 앱에서 Firebase Messaging/APNs를 추가할 때 플랫폼 SDK와 최종 배포 고지를 그 앱에서 확인한다.

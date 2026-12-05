@@ -1,9 +1,24 @@
 import {community} from './community';
 import {identity} from './identity';
+import {protectedMedia} from './protected';
+import {deliverPush,fcmSender,pushDevice} from './push';
+import {memberServices} from './member-services';
 import {admin} from './staff';
 import {type Env,db,HttpError,json,reject} from './support';
 
 async function sweep(env:Env) {
+  const lease=crypto.randomUUID(),now=Date.now();
+  if(!await db(env,`INSERT INTO job_leases VALUES ('sweep',?,?) ON CONFLICT(name)
+    DO UPDATE SET token=excluded.token,expires=excluded.expires WHERE job_leases.expires<? RETURNING token`,
+    lease,now+120000,now).first()) return;
+  try{
+    await sweepOnce(env);
+  }finally{
+    await db(env,"DELETE FROM job_leases WHERE name='sweep' AND token=?",lease).run();
+  }
+}
+
+async function sweepOnce(env:Env) {
   await env.DB.batch([
     db(env,'DELETE FROM rate WHERE window<?',Math.floor(Date.now()/60000)-15),
     db(env,'DELETE FROM sessions WHERE expires<?',Date.now()),
@@ -22,24 +37,41 @@ async function sweep(env:Env) {
 
 export default {
   async fetch(request:Request,env:Env,ctx:ExecutionContext):Promise<Response>{
-    const url=new URL(request.url), path=url.pathname;
+    const url=new URL(request.url), path=url.pathname, requestId=crypto.randomUUID();
     try {
       if(path==='/v1/ready' && request.method==='GET') return json({status:'ready'});
       if(path.startsWith('/staff/')) return await admin(request,env,path);
-      if(path.startsWith('/v1/session')||path==='/v1/me'){
+      if(path.startsWith('/v1/session')||(path==='/v1/me'||path.startsWith('/v1/me/terms'))){
         const result=await identity(request,env,path);
         if(path==='/v1/me'&&request.method==='DELETE') ctx.waitUntil(sweep(env).catch(reportFailure));
         return result;
       }
+      if(path.startsWith('/v1/support/')) return await memberServices(request,env,path);
+      if(path.startsWith('/v1/push/devices/')) return await pushDevice(request,env,path);
+      if(path.startsWith('/v1/protected/')) return await protectedMedia(request,env,path);
       if(path.startsWith('/v1/')) return await community(request,env,url);
       return reject(404,'not_found');
     } catch(error) {
-      if(error instanceof HttpError) return json({error:{code:error.code}},error.status);
+      if(error instanceof HttpError) return json({error:{code:error.code,requestId}},error.status,{'x-request-id':requestId,...(error.status===429?{'retry-after':'60'}:{})});
       reportFailure();
-      return json({error:{code:'unavailable'}},503);
+      return json({error:{code:'unavailable',requestId}},503,{'x-request-id':requestId,'retry-after':'2'});
     }
   },
-  async scheduled(_controller:ScheduledController,env:Env){await sweep(env);},
+  async scheduled(_controller:ScheduledController,env:Env){
+    await sweep(env);
+    if(env.DEV_MODE==='local' && env.PUSH_TEST==='1'){
+      await deliverPush(env,fcmSender('fixture',async()=>'fixture-oauth'));
+    }else if(env.PUSH==='1' && env.FCM_PROJECT && env.FCM_TOKEN_PROVIDER && env.DEV_MODE!=='local'){
+      const provider=env.FCM_TOKEN_PROVIDER;
+      await deliverPush(env,fcmSender(env.FCM_PROJECT,async()=>{
+        const response=await provider.fetch('https://fcm-token.internal/token',{signal:AbortSignal.timeout(4000)});
+        if(!response.ok) throw new Error('FCM credentials unavailable');
+        const token=(await response.json() as {accessToken?:unknown}).accessToken;
+        if(typeof token!=='string'||!token||token.length>8192) throw new Error('Invalid FCM credential');
+        return token;
+      }));
+    }
+  },
 };
 
 function reportFailure(){console.error(JSON.stringify({event:'foundation_operation_failed'}));}

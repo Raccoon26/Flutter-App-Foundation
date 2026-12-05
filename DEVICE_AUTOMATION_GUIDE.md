@@ -12,3 +12,5 @@ python3 tools/android-smoke.py --serial emulator-5562 \
 ```
 
 ADB 도구는 지정한 에뮬레이터의 대상 앱만 조작하며 루프백 API와 합성 이메일을 사용한다.
+
+새 네이티브 조합에는 Photo 전용, Recording 전용 및 Playback 전용 생성물을 검사한다. 실제 기기는 신규 Bundle/Application ID의 카메라· 마이크·청취·잠금·Bluetooth 동작에 사용하고, 합성 이미지와 시뮬레이터 통과 기록은 해당 범위의 근거로 사용한다.

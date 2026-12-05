@@ -3,21 +3,21 @@ import UIKit
 // BEGIN PHOTOS
 import ImageIO
 // END PHOTOS
-// BEGIN AUDIO
+// BEGIN RECORDING
 import AVFoundation
 import UniformTypeIdentifiers
-// END AUDIO
+// END RECORDING
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
-// BEGIN AUDIO
+// BEGIN RECORDING
   private let studioAudio = StudioAudio()
-// END AUDIO
+// END RECORDING
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-// BEGIN AUDIO
+// BEGIN RECORDING
     FlutterMethodChannel(name: "@CHANNEL@/audio", binaryMessenger: engineBridge.applicationRegistrar.messenger())
       .setMethodCallHandler { [studioAudio] call, result in studioAudio.handle(call, result) }
-// END AUDIO
+// END RECORDING
 // BEGIN PHOTOS
     let photos = FlutterMethodChannel(
       name: "@CHANNEL@/photos",
@@ -71,7 +71,7 @@ import UniformTypeIdentifiers
   }
 // END PHOTOS
 }
-// BEGIN AUDIO
+// BEGIN RECORDING
 final class StudioAudio: NSObject, UIDocumentPickerDelegate {
   private var recorder: AVAudioRecorder?
   private var source: URL?
@@ -344,4 +344,4 @@ final class StudioAudio: NSObject, UIDocumentPickerDelegate {
 
   private enum StudioFailure: Error { case operation }
 }
-// END AUDIO
+// END RECORDING

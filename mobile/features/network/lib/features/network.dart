@@ -42,10 +42,17 @@ class ApiReply {
 }
 
 class ByteReply {
-  const ByteReply(this.status, this.body, {this.retryAfter, this.requestId});
+  const ByteReply(
+    this.status,
+    this.body, {
+    this.retryAfter,
+    this.requestId,
+    this.contentRange,
+    this.etag,
+  });
   final int status;
   final Uint8List body;
-  final String? retryAfter, requestId;
+  final String? retryAfter, requestId, contentRange, etag;
 }
 
 class TransferCancel {
@@ -188,6 +195,8 @@ class IoApiTransport implements ApiTransport {
         bytes.takeBytes(),
         retryAfter: response.headers.value('retry-after'),
         requestId: response.headers.value('x-request-id'),
+        contentRange: response.headers.value('content-range'),
+        etag: response.headers.value('etag'),
       );
     }
 
@@ -269,6 +278,7 @@ class ApiClient {
     String uploadMime = 'application/octet-stream',
     Map<String, String> headers = const {},
     TransferCancel? cancel,
+    void Function(double)? onUploadProgress,
   }) async {
     final token = await _readToken();
     if (_closed) throw const ApiFailure(ApiIssue.cancelled);
@@ -285,6 +295,7 @@ class ApiClient {
       uploadMime: uploadMime,
       headers: headers,
       cancel: cancel,
+      progress: onUploadProgress,
     );
     if (_closed) throw const ApiFailure(ApiIssue.cancelled);
     return _decode(
@@ -295,6 +306,56 @@ class ApiClient {
         requestId: reply.requestId,
       ),
     );
+  }
+
+  Future<ByteReply> readRange(
+    String path, {
+    required int start,
+    required int end,
+    required int total,
+    required String sha256,
+    TransferCancel? cancel,
+  }) async {
+    if (start < 0 ||
+        end < start ||
+        end >= total ||
+        end - start + 1 > 512 * 1024 ||
+        !RegExp(r'^[0-9a-f]{64}$').hasMatch(sha256)) {
+      throw ArgumentError('Invalid media range');
+    }
+    final transport = _transport;
+    if (transport is! IoApiTransport) {
+      throw StateError('Binary transport required');
+    }
+    final token = await _readToken();
+    if (token == null) throw const ApiFailure(ApiIssue.signIn);
+    if (_closed || cancel?.cancelled == true) {
+      throw const ApiFailure(ApiIssue.cancelled);
+    }
+    final expectedTag = '"$sha256"';
+    final reply = await transport.binary(
+      _uri(path, null),
+      'GET',
+      token: token,
+      headers: {'range': 'bytes=$start-$end', 'if-match': expectedTag},
+      maxReplyBytes: end - start + 1 > 1024 ? end - start + 1 : 1024,
+      cancel: cancel,
+    );
+    if (_closed || cancel?.cancelled == true || token != await _readToken()) {
+      throw const ApiFailure(ApiIssue.cancelled);
+    }
+    if (reply.status != 206) {
+      _decode(
+        ApiReply(reply.status, utf8.decode(reply.body, allowMalformed: true)),
+      );
+      throw const ApiFailure(ApiIssue.invalidResponse);
+    }
+    if (reply.contentRange != 'bytes $start-$end/$total' ||
+        reply.etag != expectedTag ||
+        reply.body.length != end - start + 1) {
+      throw const ApiFailure(ApiIssue.invalidResponse);
+    }
+    return reply;
   }
 
   Future<Uint8List> readBytes(
@@ -377,6 +438,9 @@ class ApiClient {
     });
     try {
       final value = await request;
+      if (protected && token != await _readToken()) {
+        throw const ApiFailure(ApiIssue.cancelled);
+      }
       checkActive();
       return {...value};
     } on Object {

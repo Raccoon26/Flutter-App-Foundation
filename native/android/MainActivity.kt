@@ -13,16 +13,22 @@ import kotlin.concurrent.thread
 import kotlin.math.max
 import kotlin.math.roundToInt
 // END PHOTOS
-// BEGIN AUDIO
+// BEGIN RECORDING
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.media3.common.util.UnstableApi
-import com.ryanheise.audioservice.AudioServiceActivity
-// END AUDIO
+// END RECORDING
 
-// BEGIN AUDIO
+// BEGIN RECORDING
 @UnstableApi
-class MainActivity : AudioServiceActivity() {
+// END RECORDING
+// BEGIN PLAYBACK_ACTIVITY
+class MainActivity : com.ryanheise.audioservice.AudioServiceActivity() {
+// END PLAYBACK_ACTIVITY
+// BEGIN CORE_ACTIVITY
+class MainActivity : io.flutter.embedding.android.FlutterActivity() {
+// END CORE_ACTIVITY
+// BEGIN RECORDING
     private val studio by lazy { StudioAudio(this) }
 
     override fun onStop() {
@@ -46,16 +52,13 @@ class MainActivity : AudioServiceActivity() {
         if (code == StudioAudio.fileRequest) studio.selection(result, data?.data)
     }
 
-// END AUDIO
-// BEGIN CORE_ACTIVITY
-class MainActivity : io.flutter.embedding.android.FlutterActivity() {
-// END CORE_ACTIVITY
+// END RECORDING
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-// BEGIN AUDIO
+// BEGIN RECORDING
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "@CHANNEL@/audio")
             .setMethodCallHandler(studio::handle)
-// END AUDIO
+// END RECORDING
 // BEGIN PHOTOS
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "@CHANNEL@/photos")
             .setMethodCallHandler { call, result ->

@@ -1,23 +1,23 @@
 # Foundation 아키텍처
 
-`tools/create-app.py`가 Flutter SDK에서 새 네이티브 셸을 만든 뒤 선택한 여러 소스 디렉터리를 생성물에 합친다. 생성물의 Git 이력, 빌드 및 데이터는 이 저장소에서 분리한다. 재생성은 새 출력 경로를 지정한다. 공개 인터페이스는 [카탈로그](MODULE_CATALOG.md)에 정리되어 있다.
+`tools/create-app.py`는 새 목적지에 Flutter 네이티브 셸을 만든 뒤 선택한 소스·패키지·권한을 조합한다. 앱의 시작 위젯과 데모 화면은 바꿀 수 있다. 헤드리스 기능은 UI의 레이아웃을 읽지 않는다. [디자인 교체](DESIGN_CUSTOMIZATION_GUIDE.md)
 
-```mermaid
+~~~mermaid
 flowchart LR
-  C[Core and local notes] --> D[Drift SQLite]
-  T[Community] --> C
-  T --> S[Secure documents]
-  P[Photos] --> T
-  A[Audio] --> C
-  A --> S
-  S --> D
-  T --> W[Local Workers API]
-  U[Admin web] --> W
-  W --> DB[D1]
-  W --> R2[Optional R2]
-  W -. local only .-> F[Firebase Emulator]
-```
+   UI[앱 화면과 탐색] --> Store[SQLite 및 보안 저장]
+   UI --> Repo[CommunityRepository]
+   UI --> Photo[Photo 처리와 LocalGallery]
+   UI --> Player[FoundationPlayer 및 Recorder]
+   Repo --> Net[ApiClient]
+   Auth[MemberSession 또는 앱 인증] --> Net
+   Download[ProtectedDownloads] --> Net
+   Net --> Worker[Workers API]
+   Worker --> D1[D1]
+   Worker --> R2[선택 사설 R2]
+   Admin[React WebAuthn] --> Worker
+   Worker --> Outbox[선택 푸시 작업]
+~~~
 
-Core는 경로·스크롤·폼 상태를 분기별로 보존하는 GoRouter 셸과 Riverpod 상태를 제공한다. HTTP 연결은 Community 화면 생명주기에 묶인다. 재접속 시 API가 현재 회원 상태를 다시 확인하며, 유효한 세션에서 새 목록을 받을 때 기존 목록을 유지한다. 오디오 타임라인 구독과 사진 작업 Isolate는 각 기능에 국한된다.
+서버는 회원·직원 세션을 분리해 검증한다. 글 가시성은 상세·검색·첨부·알림과 푸시 확인에서 재사용한다. 보호 미디어는 앱 세션·권리·R2 객체 버전이 맞는 범위만 스트리밍한다. 다중 관리자 승인, 기록, 동결된 스냅샷은 변경 뒤 증거를 보존한다.
 
-Workers의 회원과 직원은 별도 자격·세션·테이블을 사용한다. D1 스키마와 R2 바인딩은 로컬 실행 옵션으로 조합한다. 각 기능이나 인증 제공자를 도입할 때 해당 앱의 실제 공급자 설정, 보안 검토, 마이그레이션과 출시 시험이 필요하다.
+앱의 SQLite와 파일, 보안 저장소, Native 채널, 백업과 테스트 데이터는 앱 단위로 분리한다. 자세한 공개 진입점은 [모듈 카탈로그](MODULE_CATALOG.md)를 참조한다.

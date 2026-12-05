@@ -21,3 +21,7 @@ Flutter 3.50.1, Python 3.9 이상이 필요합니다. API 및 관리자 검증�
 | 코드 출처와 고지 | [SOURCE_PROVENANCE](SOURCE_PROVENANCE.md) · [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md) |
 
 저장소 소스에 별도 오픈소스 라이선스가 부여되어 있지 않습니다. 신규 앱에서 코드와 의존성을 재사용할 권한을 각각 확인하세요.
+
+## FOUNDATION-02
+
+새 앱에 필요한 기능만 선택한다. 기본 프리셋 외에 `photo`, `local-media`, `minimal`, `protected`, `full-media`를 제공한다. 기존 데모 화면은 교체할 수 있다. [새 프로젝트](NEW_PROJECT_GUIDE.md) · [디자인](DESIGN_CUSTOMIZATION_GUIDE.md) · [원본 감사](REUSE_COVERAGE_MATRIX.md) · [운영 통합](PRODUCTION_INTEGRATION_CHECKLIST.md)

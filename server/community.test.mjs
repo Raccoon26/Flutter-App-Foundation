@@ -84,9 +84,13 @@ test('D1/R2 quarantine, budget reservation, gated reads and deletion',async t=>{
   const id=await post(request,a), path='/v1/posts/'+id+'/photos';
   assert.equal((await request(path,'POST',a.access,Uint8Array.of(1,2,3))).status,422);
   assert.equal((await request(path,'POST',b.access,photo)).status,403);
-  const response=await request(path,'POST',a.access,photo);
+  const key={'idempotency-key':'stable-photo-upload'};
+  const response=await request(path,'POST',a.access,photo,key);
   assert.equal(response.status,201);
   const {id:media}=await response.json();
+  assert.equal((await request(path,'POST',a.access,photo,key).then(r=>r.json())).id,media);
+  const different=jpeg.encode({width:24,height:24,data:Buffer.alloc(24*24*4,210)},80).data;
+  assert.equal((await request(path,'POST',a.access,different,key)).status,409);
   assert.equal((await request(path,'POST',a.access,photo)).status,503);
   assert.equal((await request('/v1/media/'+media)).status,401);
   assert.equal((await request('/v1/media/'+media,'GET',b.access)).status,200);

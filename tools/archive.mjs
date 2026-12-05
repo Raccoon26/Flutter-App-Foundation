@@ -1,9 +1,10 @@
-import {createCipheriv,createDecipheriv,createHmac,hkdfSync,randomBytes,timingSafeEqual} from 'node:crypto';
+import {createCipheriv,createDecipheriv,createHash,createHmac,hkdfSync,randomBytes,timingSafeEqual} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdir,lstat,readFile,writeFile,rm} from 'node:fs/promises';
 import {resolve,relative,join,isAbsolute} from 'node:path';
 
 const chunkSize=262144;
+const sha256=(value)=>createHash('sha256').update(value).digest('hex');
 const safeName=/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/;
 const maxArchive=256*1024*1024;
 const json=(v)=>Buffer.from(JSON.stringify(v));
@@ -29,7 +30,7 @@ export async function sealArchive(folder,root,scope,files){
     for(const [name,data] of Object.entries(files)){
       if(!safeName.test(name)||!(data instanceof Uint8Array)||total+data.length>maxArchive) throw new Error('Invalid archive entry');
       total+=data.length;
-      const file={name,size:data.length,parts:[]};
+      const file={name,size:data.length,sha:sha256(data),parts:[]};
       for(let offset=0;offset<data.length;offset+=chunkSize){
         const slot=manifest.files.length+'-'+file.parts.length;
         const nonce=randomBytes(12);
@@ -79,7 +80,7 @@ export async function openArchive(folder,root,scope){
       parts.push(Buffer.concat([decipher.update(sealed.subarray(12,-16)),decipher.final()]));
     }
     const combined=Buffer.concat(parts);
-    if(combined.length!==file.size) throw new Error('Truncated archive');
+    if(combined.length!==file.size||(file.sha!==undefined&&sha256(combined)!==file.sha)) throw new Error('Truncated archive');
     result[file.name]=combined;total+=file.size;
   }
   return result;
@@ -94,14 +95,30 @@ export function reapply(dbFile,root,scope,journal){
   const db=new DatabaseSync(dbFile);
   try{
     db.exec('PRAGMA foreign_keys=ON; BEGIN IMMEDIATE');
+    const hasTable=name=>Boolean(db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name));
+    const protect=hasTable('protected_assets')?db.prepare('UPDATE protected_assets SET revoked=1 WHERE id=?'):null;
+    const eraseMarker=hasTable('deleted_login')?db.prepare('INSERT OR IGNORE INTO deleted_login VALUES (?)'):null;
+    const credentials=eraseMarker?db.prepare('SELECT email,firebase_uid FROM members WHERE id=?'):null;
     const statement={
       erase:db.prepare('DELETE FROM members WHERE id=?'),
-      hide:db.prepare('UPDATE posts SET hidden=1 WHERE id=?'),
+      hide:hasTable('posts')?db.prepare('UPDATE posts SET hidden=1 WHERE id=?'):null,
       suspend:db.prepare("UPDATE members SET status='suspended' WHERE id=?"),
       revoke:db.prepare('DELETE FROM sessions WHERE member=?'),
     };
     for(const record of events){
-      if(!['erase','hide','suspend','revoke'].includes(record.kind)||typeof record.id!=='string'||record.id.length>64) throw new Error('Invalid journal event');
+      if(!['erase','hide','suspend','revoke','revoke_media'].includes(record.kind)||typeof record.id!=='string'||record.id.length>64) throw new Error('Invalid journal event');
+      if(record.kind==='revoke_media'){
+        if(!protect) throw new Error('Missing protected asset schema');
+        protect.run(record.id);
+        continue;
+      }
+      if(record.kind==='erase'&&eraseMarker){
+        const account=credentials.get(record.id);
+        const marker=record.marker??(account?sha256(account.firebase_uid?'firebase:'+account.firebase_uid:'synthetic:'+account.email):null);
+        if(typeof marker!=='string'||!/^[0-9a-f]{64}$/.test(marker)) throw new Error('Missing deletion marker');
+        eraseMarker.run(marker);
+      }
+      if(!statement[record.kind]) throw new Error('Missing journal schema');
       statement[record.kind].run(record.id);
       if(record.kind==='suspend') statement.revoke.run(record.id);
     }

@@ -1,5 +1,6 @@
 """Check optional source composition without downloading or building packages."""
 import json
+import plistlib
 from pathlib import Path
 import subprocess
 import sys
@@ -31,6 +32,60 @@ class CompositionTest(unittest.TestCase):
             native = (app / 'android/app/src/main/AndroidManifest.xml').read_text(encoding='utf-8')
             self.assertNotIn('android.permission.RECORD_AUDIO', native)
             self.assertFalse((app / 'ios').exists())
+
+    def test_app_matrix_has_only_selected_native_capabilities(self):
+        cases = [
+            ('offline', ['--design', 'custom', '--storage-namespace', 'fixture'],
+             set(), False, False, False),
+            ('photo', ['--design', 'rail', '--no-camera', '--bundle-id', 'dev.example.photos',
+                       '--application-id', 'dev.example.androidphotos', '--ios-min', '16.0', '--android-min', '28'],
+             {'photos', 'gallery'}, False, False, False),
+            ('community', ['--features', 'community,photos,auth'],
+             {'community', 'photos', 'auth', 'network', 'secure'}, True, True, False),
+            ('local-media', [], {'audio', 'secure', 'recording'}, False, False, True),
+            ('full-media', ['--features', 'protected-media'],
+             {'protected-media', 'auth', 'network', 'secure'}, True, False, False),
+        ]
+        with tempfile.TemporaryDirectory(prefix='foundation-compose-') as temporary:
+            for preset, options, effective, online, camera, microphone in cases:
+                with self.subTest(preset=preset):
+                    app = Path(temporary) / preset
+                    subprocess.run([
+                        sys.executable, ROOT / 'tools/create-app.py', app,
+                        '--preset', preset, '--name', 'fixture_app',
+                        '--app-id', 'dev.example.' + preset.replace('-', ''),
+                        *options,
+                    ], cwd=ROOT, check=True, capture_output=True, text=True)
+                    settings = json.loads((app / 'foundation.json').read_text())
+                    self.assertEqual(set(settings['effectiveFeatures']), effective)
+                    feature_dir = app / 'lib/features'
+                    self.assertEqual((feature_dir / 'firebase_auth.dart').exists(), 'auth' in effective)
+                    self.assertEqual((feature_dir / 'downloads.dart').exists(), 'protected-media' in effective)
+                    self.assertEqual((feature_dir / 'local_gallery.dart').exists(), 'gallery' in effective)
+                    manifest = (app / 'android/app/src/main/AndroidManifest.xml').read_text()
+                    self.assertEqual('android.permission.INTERNET' in manifest, online)
+                    self.assertEqual('android.permission.RECORD_AUDIO' in manifest, microphone)
+                    if not online:
+                        for mode in ('debug', 'profile'):
+                            source = app / f'android/app/src/{mode}/AndroidManifest.xml'
+                            if source.exists():
+                                self.assertNotIn('android.permission.INTERNET', source.read_text())
+                    info = plistlib.loads((app / 'ios/Runner/Info.plist').read_bytes())
+                    self.assertEqual('NSCameraUsageDescription' in info, camera)
+                    self.assertEqual('NSMicrophoneUsageDescription' in info, microphone)
+                    self.assertEqual('UIBackgroundModes' in info, microphone)
+                    self.assertNotIn('aps-environment', info)
+                    self.assertNotIn('firebase_', (app / 'pubspec.yaml').read_text())
+                    if preset == 'photo':
+                        project = (app / 'ios/Runner.xcodeproj/project.pbxproj').read_text()
+                        self.assertIn('dev.example.photos.RunnerTests', project)
+                        self.assertIn('IPHONEOS_DEPLOYMENT_TARGET = 16.0;', project)
+                        gradle = (app / 'android/app/build.gradle.kts').read_text()
+                        self.assertIn('applicationId = "dev.example.androidphotos"', gradle)
+                        self.assertIn('minSdk = 28', gradle)
+                    if preset == 'offline':
+                        self.assertNotIn('FoundationApp', (app / 'lib/main.dart').read_text())
+                        self.assertEqual(settings['storageNamespace'], 'dev.example.offline.fixture')
 
 
 if __name__ == '__main__':
